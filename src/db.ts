@@ -48,7 +48,7 @@ export async function initDb() {
 
       CREATE TABLE IF NOT EXISTS carts (
          id SERIAL PRIMARY KEY,
-         user_id INTEGER UNIQUE REFERENCES users(id),
+         user_id INTEGER UNIQUE REFERENCES users(id) ON DELETE CASCADE,
          updated_at TIMESTAMPTZ DEFAULT NOW()
       );
 
@@ -56,7 +56,8 @@ export async function initDb() {
          id SERIAL PRIMARY KEY,
          cart_id INTEGER REFERENCES carts(id) ON DELETE CASCADE,
          product_id INTEGER REFERENCES products(id) ON DELETE CASCADE,
-         quantity INTEGER NOT NULL CHECK (quantity > 0)
+         quantity INTEGER NOT NULL CHECK (quantity > 0),
+         UNIQUE(cart_id, product_id)
       );
 
       CREATE TABLE IF NOT EXISTS orders (
@@ -75,6 +76,10 @@ export async function initDb() {
          quantity INTEGER NOT NULL,
          unit_price_cents INTEGER NOT NULL
       );
+
+      CREATE INDEX IF NOT EXISTS idx_products_category ON products(category_id);
+      CREATE INDEX IF NOT EXISTS idx_orders_user ON orders(user_id);
+      CREATE INDEX IF NOT EXISTS idx_order_items_order ON order_items(order_id);
   `;
    await pool.query(schema);
    console.log('Postgres schema verified and ready.');
