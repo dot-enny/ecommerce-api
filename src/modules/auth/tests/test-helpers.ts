@@ -4,7 +4,8 @@ import { pool } from "../../../db";
 
 export function getRefreshCookie(response: Response): string {
     const cookies = response.headers["set-cookie"];
-    const cookie = cookies?.find((value) => value.startsWith("refreshToken="));
+    const cookie = (Array.isArray(cookies) ? cookies : cookies ? [cookies] : [])
+        .find((value) => value.startsWith("refreshToken="));
 
     if (!cookie) {
         throw new Error("Refresh token cookie was not set");
