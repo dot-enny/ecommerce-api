@@ -1,0 +1,82 @@
+import pg from 'pg';
+
+const { Pool } = pg;
+
+export const pool = new Pool({
+   connectionString: process.env.DATABASE_URL,
+});
+
+export async function initDb() {
+   const schema = `
+      CREATE TABLE IF NOT EXISTS users (
+         id SERIAL PRIMARY KEY,
+         email VARCHAR(255) UNIQUE NOT NULL,
+         password_hash TEXT NOT NULL,
+         role VARCHAR(50) DEFAULT 'user' NOT NULL,
+         created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+      );
+
+      CREATE TABLE IF NOT EXISTS refresh_tokens (
+         id SERIAL PRIMARY KEY,
+         user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+         token_hash VARCHAR(64) NOT NULL UNIQUE,
+         family_id UUID NOT NULL,
+         is_revoked BOOLEAN DEFAULT FALSE,
+         expires_at TIMESTAMP WITH TIME ZONE NOT NULL,
+         created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_refresh_tokens_hash ON refresh_tokens(token_hash);
+      CREATE INDEX IF NOT EXISTS idx_refresh_tokens_family ON refresh_tokens(family_id);
+
+
+      CREATE TABLE IF NOT EXISTS categories (
+         id SERIAL PRIMARY KEY,
+         name VARCHAR NOT NULL,
+         slug VARCHAR UNIQUE  NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS products (
+         id SERIAL PRIMARY KEY,
+         category_id INTEGER REFERENCES categories(id),
+         name VARCHAR NOT NULL,
+         description TEXT,
+         price_cents INTEGER NOT NULL,
+         stock_quantity INTEGER NOT NULL DEFAULT 0,
+         created_at TIMESTAMPTZ DEFAULT NOW()
+      );
+
+      CREATE TABLE IF NOT EXISTS carts (
+         id SERIAL PRIMARY KEY,
+         user_id INTEGER UNIQUE REFERENCES users(id),
+         updated_at TIMESTAMPTZ DEFAULT NOW()
+      );
+
+      CREATE TABLE IF NOT EXISTS cart_items (
+         id SERIAL PRIMARY KEY,
+         cart_id INTEGER REFERENCES carts(id) ON DELETE CASCADE,
+         product_id INTEGER REFERENCES products(id) ON DELETE CASCADE,
+         quantity INTEGER NOT NULL CHECK (quantity > 0)
+      );
+
+      CREATE TABLE IF NOT EXISTS orders (
+         id SERIAL PRIMARY KEY,
+         user_id INTEGER REFERENCES users(id),
+         status VARCHAR(20) NOT NULL DEFAULT 'pending'
+            CHECK (status IN ('pending', 'paid', 'shipped', 'cancelled')),
+         total_amount_cents INTEGER NOT NULL,
+         created_at TIMESTAMPTZ DEFAULT NOW()
+      );
+
+      CREATE TABLE IF NOT EXISTS order_items (
+         id SERIAL PRIMARY KEY,
+         order_id INTEGER REFERENCES orders(id) ON DELETE CASCADE,
+         product_id INTEGER REFERENCES products(id),
+         quantity INTEGER NOT NULL,
+         unit_price_cents INTEGER NOT NULL
+      );
+  `;
+   await pool.query(schema);
+   console.log('Postgres schema verified and ready.');
+}
+
