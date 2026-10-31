@@ -20,6 +20,13 @@ services:
       - "6379:6379"
     volumes:
       - redisdata:/data
+
+  adminer:
+    image: adminer:latest
+    container_name: dev_adminer
+    ports:
+      - "8080:8080" # Maps Adminer to http://localhost:8080
+      
 volumes:
   e-comm_pgdata:
   redisdata:
