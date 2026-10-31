@@ -4,6 +4,7 @@ import cookieParser from "cookie-parser";
 import { requireAuth } from "./modules/auth/auth.middleware";
 import authRoutes from "./modules/auth/routes/auth.routes";
 import protectedRoutes from "./modules/auth/routes/protected.routes";
+import cartRoutes from "./modules/ecomm/routes/cart.routes";
 
 const app = express();
 app.use(cors({ origin: true, credentials: true }));
@@ -16,6 +17,7 @@ app.get('/health', (_req, res) => {
 
 app.use('/api/auth', authRoutes);
 app.use('/api', requireAuth, protectedRoutes);
+app.use('/api', requireAuth, cartRoutes);
 
 export default app;
 
