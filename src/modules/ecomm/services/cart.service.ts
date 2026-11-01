@@ -1,8 +1,8 @@
-import { ensureCartForUser, findCartItemsByUserId } from "../repositories/cart.repository";
+import { addItemToCart, ensureCartForUser, findCartItemsByUserId } from "../repositories/cart.repository";
 
 export const getCartService = async (userId: number) => {
     await ensureCartForUser(userId);
-    
+
     const rows = await findCartItemsByUserId(userId);
 
     if (rows.length === 0) throw new Error("CART_NOT_FOUND");
@@ -16,7 +16,7 @@ export const getCartService = async (userId: number) => {
             unit_price_cents: row.unit_price_cents,
             quantity: row.quantity,
             subtotal_cents: row.subtotal_cents,
-    }));
+        }));
 
     return {
         cart_id: rows[0].cart_id,
@@ -27,3 +27,12 @@ export const getCartService = async (userId: number) => {
         ),
     };
 };
+
+export const addItemToCartService = async (userId: number, productId: number, quantity: number) => {
+    if (!Number.isInteger(productId) || productId <= 0) throw new Error("INVALID_PRODUCT_ID");
+    if (!Number.isInteger(quantity) || quantity <= 0) throw new Error("INVALID_QUANTITY");
+    
+    await addItemToCart(userId, productId, quantity)
+    
+    return getCartService(userId)
+}
