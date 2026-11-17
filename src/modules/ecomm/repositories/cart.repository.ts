@@ -111,3 +111,75 @@ export const addItemToCart = async (
     client.release();
   }
 };
+
+export const updateCartItemQuantity = async (
+  userId: number,
+  cartItemId: number,
+  quantity: number
+) => {
+  const client = await pool.connect();
+
+  try {
+    await client.query("BEGIN");
+
+    const itemResult = await client.query(
+      `
+        SELECT ci.id, p.stock_quantity
+        FROM cart_items ci
+        JOIN carts c ON c.id = ci.cart_id
+        JOIN products p ON p.id = ci.product_id
+        WHERE ci.id = $1
+          AND c.user_id = $2
+        FOR UPDATE OF ci, p
+      `,
+      [cartItemId, userId]
+    );
+
+    if (itemResult.rowCount !== 1) {
+      throw new Error("CART_ITEM_NOT_FOUND");
+    }
+
+    const item = itemResult.rows[0];
+
+    if (quantity > item.stock_quantity) {
+      throw new Error("INSUFFICIENT_STOCK");
+    }
+
+    await client.query(
+      `
+        UPDATE cart_items
+        SET quantity = $1
+        WHERE id = $2
+      `,
+      [quantity, cartItemId]
+    );
+
+    await client.query("COMMIT");
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
+};
+
+export const deleteCartItem = async (
+  userId: number,
+  cartItemId: number
+) => {
+  const result = await pool.query(
+    `
+      DELETE FROM cart_items AS ci
+      USING carts AS c
+      WHERE ci.id = $1
+        AND ci.cart_id = c.id
+        AND c.user_id = $2
+      RETURNING ci.id
+    `,
+    [cartItemId, userId]
+  );
+
+  if (result.rowCount !== 1) {
+    throw new Error("CART_ITEM_NOT_FOUND");
+  }
+};

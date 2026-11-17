@@ -1,4 +1,4 @@
-import { addItemToCart, ensureCartForUser, findCartItemsByUserId } from "../repositories/cart.repository";
+import { addItemToCart, deleteCartItem, ensureCartForUser, findCartItemsByUserId, updateCartItemQuantity } from "../repositories/cart.repository";
 
 export const getCartService = async (userId: number) => {
     await ensureCartForUser(userId);
@@ -31,8 +31,30 @@ export const getCartService = async (userId: number) => {
 export const addItemToCartService = async (userId: number, productId: number, quantity: number) => {
     if (!Number.isInteger(productId) || productId <= 0) throw new Error("INVALID_PRODUCT_ID");
     if (!Number.isInteger(quantity) || quantity <= 0) throw new Error("INVALID_QUANTITY");
-    
+
     await addItemToCart(userId, productId, quantity)
-    
+
     return getCartService(userId)
 }
+
+export const updateCartItemQuantityService = async (userId: number, cartItemId: number, quantity: number) => {
+    if (!Number.isInteger(cartItemId) || cartItemId <= 0) throw new Error("INVALID_CART_ITEM_ID");
+    if (!Number.isInteger(quantity) || quantity <= 0) throw new Error("INVALID_QUANTITY");
+
+    await updateCartItemQuantity(userId, cartItemId, quantity);
+
+    return getCartService(userId);
+}
+
+export const deleteCartItemService = async (
+  userId: number,
+  cartItemId: number
+) => {
+  if (!Number.isInteger(cartItemId) || cartItemId <= 0) {
+    throw new Error("INVALID_CART_ITEM_ID");
+  }
+
+  await deleteCartItem(userId, cartItemId);
+
+  return getCartService(userId);
+};
