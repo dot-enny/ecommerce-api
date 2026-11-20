@@ -1,5 +1,5 @@
 import { type Request, type Response } from "express"
-import { addItemToCartService, deleteCartItemService, getCartService, updateCartItemQuantityService } from "../services/cart.service";
+import { addItemToCartService, checkoutService, deleteCartItemService, getCartService, updateCartItemQuantityService } from "../services/cart.service";
 
 export const getCart = async (req: Request, res: Response) => {
     // req.user is guaranteed to exist by requireAuth
@@ -47,7 +47,7 @@ export const addItemToCart = async (req: Request, res: Response) => {
     }
 }
 
-export const updateCartItemQuantity  = async (req: Request, res: Response) => {
+export const updateCartItemQuantity = async (req: Request, res: Response) => {
     const userId = req.user!.userId;
     const { quantity } = req.body
     const { cartItemId } = req.params;
@@ -77,30 +77,56 @@ export const updateCartItemQuantity  = async (req: Request, res: Response) => {
 }
 
 export const deleteCartItem = async (req: Request, res: Response) => {
-  const userId = req.user!.userId;
-  const cartItemId = Number(req.params.cartItemId);
+    const userId = req.user!.userId;
+    const cartItemId = Number(req.params.cartItemId);
 
-  try {
-    const cart = await deleteCartItemService(userId, cartItemId);
-    return res.status(200).json(cart);
-  } catch (error) {
-    if (error instanceof Error) {
-      if (error.message === "INVALID_CART_ITEM_ID") {
-        return res.status(400).json({
-          error: "Cart item ID must be a positive integer.",
-        });
-      }
+    try {
+        const cart = await deleteCartItemService(userId, cartItemId);
+        return res.status(200).json(cart);
+    } catch (error) {
+        if (error instanceof Error) {
+            if (error.message === "INVALID_CART_ITEM_ID") {
+                return res.status(400).json({
+                    error: "Cart item ID must be a positive integer.",
+                });
+            }
 
-      if (error.message === "CART_ITEM_NOT_FOUND") {
-        return res.status(404).json({
-          error: "Cart item not found.",
+            if (error.message === "CART_ITEM_NOT_FOUND") {
+                return res.status(404).json({
+                    error: "Cart item not found.",
+                });
+            }
+        }
+
+        console.error("Delete cart item error:", error);
+        return res.status(500).json({
+            error: "Internal server error.",
         });
-      }
     }
-
-    console.error("Delete cart item error:", error);
-    return res.status(500).json({
-      error: "Internal server error.",
-    });
-  }
 };
+
+export const checkout = async (req: Request, res: Response) => {
+    const userId = req.user!.userId;
+    const paymentMethodId = req.body.payment_method_id
+
+    try {
+        const order = await checkoutService(userId, paymentMethodId)
+        return res.status(201).json(order);
+
+    } catch (error) {
+
+        if (!(error instanceof Error)) return res.status(500).json({ error: 'Internal server error.' });
+
+        switch (error.message) {
+            case `INSUFFICIENT_STOCK`:
+                return res.status(409).json({ error: "Insufficient stock for product" });
+
+            case "CART_EMPTY":
+                return res.status(400).json({ error: "Cart empty" });
+
+            default:
+                console.error("Checkout error:", error);
+                break;
+        }
+    }
+}

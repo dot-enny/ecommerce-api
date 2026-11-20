@@ -1,4 +1,4 @@
-import { addItemToCart, deleteCartItem, ensureCartForUser, findCartItemsByUserId, updateCartItemQuantity } from "../repositories/cart.repository";
+import { addItemToCart, checkout, deleteCartItem, ensureCartForUser, findCartItemsByUserId, updateCartItemQuantity } from "../repositories/cart.repository";
 
 export const getCartService = async (userId: number) => {
     await ensureCartForUser(userId);
@@ -58,3 +58,10 @@ export const deleteCartItemService = async (
 
   return getCartService(userId);
 };
+
+export const checkoutService = async (userId: number, paymentMethodId: string) => {
+    if (!paymentMethodId) throw new Error("INVALID_PAYMENT_METHOD")
+    const order = await checkout(userId, paymentMethodId)
+
+    return order
+}
