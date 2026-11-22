@@ -67,6 +67,8 @@ export async function initDb() {
          status VARCHAR(20) NOT NULL DEFAULT 'pending'
             CHECK (status IN ('pending', 'paid', 'shipped', 'cancelled')),
          total_amount_cents INTEGER NOT NULL,
+         payment_intent_id VARCHAR(255) UNIQUE,
+         payment_method_id VARCHAR(255) UNIQUE,
          created_at TIMESTAMPTZ DEFAULT NOW()
       );
 
