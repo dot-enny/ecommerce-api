@@ -68,9 +68,10 @@ export async function initDb() {
             CHECK (status IN ('pending', 'paid', 'shipped', 'cancelled')),
          total_amount_cents INTEGER NOT NULL,
          payment_intent_id VARCHAR(255) UNIQUE,
-         payment_method_id VARCHAR(255) UNIQUE,
          created_at TIMESTAMPTZ DEFAULT NOW()
       );
+
+      CREATE INDEX IF NOT EXISTS idx_orders_payment_intent ON orders(payment_intent_id);
 
       CREATE TABLE IF NOT EXISTS order_items (
          id SERIAL PRIMARY KEY,
