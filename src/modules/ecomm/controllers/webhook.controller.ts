@@ -29,8 +29,12 @@ export async function handleStripeWebhook(req: Request, res: Response) {
         const paymentIntent = event.data.object as Stripe.PaymentIntent;
         const orderId = Number(paymentIntent.metadata.orderId);
 
-        if (Number.isInteger(orderId) && orderId > 0) {
-          const updated = await ordersRepo.markOrderAsPaid(orderId);
+        if (Number.isInteger(orderId) && orderId > 0 && paymentIntent.currency === 'usd') {
+          const updated = await ordersRepo.markOrderAsPaid(
+            orderId,
+            paymentIntent.id,
+            paymentIntent.amount_received
+          );
           if (updated) {
             console.log(`[WEBHOOK] Order #${orderId} confirmed as PAID.`);
           } else {
@@ -42,12 +46,24 @@ export async function handleStripeWebhook(req: Request, res: Response) {
 
       case 'payment_intent.payment_failed': {
         const paymentIntent = event.data.object as Stripe.PaymentIntent;
+
+        console.warn(
+          `Payment attempt failed for order ${paymentIntent.metadata.orderId}.`
+        );
+        break;
+      }
+
+      case 'payment_intent.canceled': {
+        const paymentIntent = event.data.object as Stripe.PaymentIntent;
         const orderId = Number(paymentIntent.metadata.orderId);
 
         if (Number.isInteger(orderId) && orderId > 0) {
-          const cancelled = await ordersRepo.cancelOrderAndRestoreStock(orderId);
+          const cancelled = await ordersRepo.cancelOrderAndRestoreStock(
+            orderId,
+            paymentIntent.id
+          );
           if (cancelled) {
-            console.log(`[WEBHOOK] Order #${orderId} payment failed -> CANCELLED & stock restored.`);
+            console.log(`[WEBHOOK] Order #${orderId} cancelled & stock restored.`);
           }
         }
         break;

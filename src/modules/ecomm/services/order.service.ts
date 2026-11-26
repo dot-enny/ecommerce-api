@@ -14,6 +14,23 @@ export interface CheckoutResponse {
 const LOCK_TTL_SECONDS = 30; // Short lock while checkout is actively executing
 const CACHE_TTL_SECONDS = 86400; // 24-hour idempotency replay window
 
+async function cancelOrRetrievePaymentIntent(
+  paymentIntentId: string
+): Promise<Stripe.PaymentIntent> {
+  try {
+    return await stripe.paymentIntents.cancel(paymentIntentId);
+  } catch {
+    try {
+      return await stripe.paymentIntents.retrieve(paymentIntentId);
+    } catch {
+      throw new CheckoutError(
+        'Unable to confirm the payment status. Please retry shortly.',
+        502
+      );
+    }
+  }
+}
+
 /**
  * Orchestrates idempotent checkout:
  * 1. Acquires atomic Redis lock (`SET NX EX`) for the client's Idempotency-Key.
@@ -53,10 +70,19 @@ export async function processCheckout(
         // Safe retry: return the exact payload from the original request
         return existing.data as CheckoutResponse;
       }
+
+      if (existing.status === 'RECOVERY_REQUIRED') {
+        throw new CheckoutError(
+          'Checkout is being reconciled. Do not retry with a new key yet.',
+          409
+        );
+      }
     }
   }
 
   let orderId: number | null = null;
+  let paymentIntent: Stripe.PaymentIntent | null = null;
+  let recoveryRequired = false;
 
   try {
     // 2. Run PostgreSQL ACID transaction (locks stock, deducts qty, creates pending order)
@@ -64,7 +90,7 @@ export async function processCheckout(
     orderId = pendingOrder.orderId;
 
     // 3. Create Stripe PaymentIntent (forwarding idempotency key to Stripe as well)
-    const paymentIntent = await stripe.paymentIntents.create(
+    paymentIntent = await stripe.paymentIntents.create(
       {
         amount: pendingOrder.totalAmountCents,
         currency: 'usd',
@@ -72,9 +98,9 @@ export async function processCheckout(
           orderId: String(orderId),
           userId: String(userId),
         },
-        automatic_payment_methods: { 
-            enabled: true,
-            allow_redirects: 'never',
+        automatic_payment_methods: {
+          enabled: true,
+          allow_redirects: 'never',
         },
       },
       {
@@ -105,19 +131,61 @@ export async function processCheckout(
 
     return responsePayload;
   } catch (error) {
-    // Compensation step: if the DB order was created, but Stripe failed afterward,
-    // immediately cancel the pending order and restore reserved stock.
+    // Compensate only after Stripe confirms cancellation. An unknown payment
+    // outcome must keep inventory reserved until it can be reconciled.
     if (orderId !== null) {
-      await ordersRepo.cancelOrderAndRestoreStock(orderId).catch((rollbackErr) => {
+      if (paymentIntent) {
+        try {
+          const currentIntent = await cancelOrRetrievePaymentIntent(paymentIntent.id);
+
+          if (currentIntent.status === 'canceled') {
+            const restored = await ordersRepo.cancelOrderAndRestoreStock(
+              orderId,
+              currentIntent.id
+            );
+            recoveryRequired = !restored;
+          } else if (
+            currentIntent.status === 'succeeded' &&
+            currentIntent.currency === 'usd'
+          ) {
+            await ordersRepo.markOrderAsPaid(
+              orderId,
+              currentIntent.id,
+              currentIntent.amount_received
+            );
+            recoveryRequired = true;
+          } else {
+            recoveryRequired = true;
+          }
+        } catch (recoveryError) {
+          recoveryRequired = true;
+          console.error(
+            `[CRITICAL] Failed to reconcile order #${orderId} after checkout failure:`,
+            recoveryError
+          );
+        }
+      } else {
+        recoveryRequired = true;
         console.error(
-          `[CRITICAL] Failed to compensate order #${orderId} after Stripe failure:`,
-          rollbackErr
+          `[CRITICAL] Stripe outcome is unknown for order #${orderId}; inventory remains reserved.`
         );
-      });
+      }
     }
 
-    // Release the Redis lock so the client can fix the issue or retry cleanly
-    await redis.del(redisKey);
+    if (recoveryRequired) {
+      await redis.set(
+        redisKey,
+        JSON.stringify({ status: 'RECOVERY_REQUIRED', orderId }),
+        'EX',
+        CACHE_TTL_SECONDS
+      ).catch((redisError) => {
+        console.error('[CRITICAL] Could not store checkout recovery state:', redisError);
+      });
+    } else {
+      await redis.del(redisKey).catch((redisError) => {
+        console.error('Could not release checkout idempotency lock:', redisError);
+      });
+    }
 
     throw error;
   }
@@ -143,36 +211,43 @@ export async function getUserOrder(orderId: number, userId: number) {
 export async function cancelPendingOrder(orderId: number, userId: number) {
   const order = await ordersRepo.findOrderByIdAndUser(orderId, userId);
 
-  if (!order) {
-    throw new CheckoutError('Order not found.', 404);
+  if (!order) throw new CheckoutError('Order not found.', 404);
+  if (order.status !== 'pending') throw new CheckoutError(`Cannot cancel order in "${order.status}" status.`, 409);
+  if (!order.payment_intent_id) throw new CheckoutError('Payment is not ready to cancel.', 409);
+
+  const paymentIntent = await cancelOrRetrievePaymentIntent(order.payment_intent_id);
+
+  if (paymentIntent.status === 'succeeded') {
+    if (
+      paymentIntent.currency === 'usd' &&
+      paymentIntent.amount_received === order.total_amount_cents
+    ) {
+      await ordersRepo.markOrderAsPaid(
+        orderId,
+        paymentIntent.id,
+        paymentIntent.amount_received
+      );
+    }
+    throw new CheckoutError('Payment already succeeded; order was not cancelled.', 409);
   }
 
-  if (order.status !== 'pending') {
-    throw new CheckoutError(
-      `Cannot cancel order in "${order.status}" status.`,
-      409
-    );
+  if (paymentIntent.status !== 'canceled') {
+    throw new CheckoutError('Payment could not be cancelled; try again.', 409);
   }
 
-  // 1. Cancel in Postgres and restore stock first (atomic row lock prevents race with webhook)
-  const cancelled = await ordersRepo.cancelOrderAndRestoreStock(orderId, userId);
+  const cancelled = await ordersRepo.cancelOrderAndRestoreStock(
+    orderId,
+    paymentIntent.id,
+    userId
+  );
 
   if (!cancelled) {
-    throw new CheckoutError('Order could not be cancelled.', 409);
-  }
-
-  // 2. Cancel the PaymentIntent in Stripe so late payment attempts are blocked
-  if (order.payment_intent_id) {
-    try {
-      await stripe.paymentIntents.cancel(order.payment_intent_id);
-    } catch (err) {
-      // If Stripe already cancelled or succeeded right at the boundary, log for reconciliation
-      if (err instanceof Stripe.errors.StripeError) {
-        console.warn(
-          `Stripe PaymentIntent ${order.payment_intent_id} cancel warning:`,
-          err.message
-        );
-      }
+    const latestOrder = await ordersRepo.findOrderByIdAndUser(orderId, userId);
+    if (
+      latestOrder?.status !== 'cancelled' ||
+      latestOrder.payment_intent_id !== paymentIntent.id
+    ) {
+      throw new CheckoutError('Order state changed; refresh and try again.', 409);
     }
   }
 

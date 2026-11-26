@@ -145,15 +145,22 @@ export async function attachPaymentIntent(
  * 3. Idempotent Fulfillment (Called by Stripe Webhook on payment_intent.succeeded):
  * Guarded by `AND status = 'pending'` so duplicate webhook deliveries are safe no-ops.
  */
-export async function markOrderAsPaid(orderId: number): Promise<boolean> {
+export async function markOrderAsPaid(
+  orderId: number,
+  paymentIntentId: string,
+  amountReceivedCents: number
+): Promise<boolean> {
   const result = await pool.query(
     `
       UPDATE orders
       SET status = 'paid'
-      WHERE id = $1 AND status = 'pending'
+      WHERE id = $1
+        AND payment_intent_id = $2
+        AND total_amount_cents = $3
+        AND status = 'pending'
       RETURNING id
     `,
-    [orderId]
+    [orderId, paymentIntentId, amountReceivedCents]
   );
 
   return (result.rowCount ?? 0) > 0;
@@ -161,11 +168,13 @@ export async function markOrderAsPaid(orderId: number): Promise<boolean> {
 
 /**
  * 4. Atomic Order Cancellation & Stock Restoration:
- * Used by both user-initiated cancellations and Stripe `payment_intent.payment_failed` webhooks.
+ * Used after Stripe confirms cancellation or when compensating an order created
+ * before a PaymentIntent was attached.
  * Locks the order row first so concurrent retries cannot double-restore inventory.
  */
 export async function cancelOrderAndRestoreStock(
   orderId: number,
+  paymentIntentId: string | null,
   userId?: number
 ): Promise<boolean> {
   const client = await pool.connect();
@@ -174,10 +183,12 @@ export async function cancelOrderAndRestoreStock(
     await client.query('BEGIN');
 
     // Lock order row; optionally scope to userId when called from user route
-    const selectQuery = userId
-      ? 'SELECT status FROM orders WHERE id = $1 AND user_id = $2 FOR UPDATE'
-      : 'SELECT status FROM orders WHERE id = $1 FOR UPDATE';
-    const params = userId ? [orderId, userId] : [orderId];
+    const selectQuery = userId !== undefined
+      ? 'SELECT status FROM orders WHERE id = $1 AND user_id = $2 AND payment_intent_id = $3 FOR UPDATE'
+      : 'SELECT status FROM orders WHERE id = $1 AND payment_intent_id IS NOT DISTINCT FROM $2 FOR UPDATE';
+    const params = userId !== undefined
+      ? [orderId, userId, paymentIntentId]
+      : [orderId, paymentIntentId];
 
     const orderRes = await client.query(selectQuery, params);
 
@@ -193,10 +204,22 @@ export async function cancelOrderAndRestoreStock(
     }
 
     // Transition order to cancelled
-    await client.query(
-      `UPDATE orders SET status = 'cancelled' WHERE id = $1`,
-      [orderId]
+    const updateResult = await client.query(
+      `
+        UPDATE orders
+        SET status = 'cancelled'
+        WHERE id = $1
+          AND payment_intent_id IS NOT DISTINCT FROM $2
+          AND status = 'pending'
+        RETURNING id
+      `,
+      [orderId, paymentIntentId]
     );
+
+    if (updateResult.rowCount !== 1) {
+      await client.query('ROLLBACK');
+      return false;
+    }
 
     // Restore stock quantities atomically in deterministic product order
     await client.query(

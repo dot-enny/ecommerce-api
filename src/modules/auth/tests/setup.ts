@@ -5,3 +5,5 @@ process.env.DB_PORT ??= "5433";
 process.env.POSTGRES_USER ??= "auth_user";
 process.env.POSTGRES_PASSWORD ??= "auth_secret_password";
 process.env.POSTGRES_DB ??= "auth_db";
+process.env.STRIPE_SECRET_KEY ??= "sk_test_unit_test_key";
+process.env.STRIPE_WEBHOOK_SECRET ??= "whsec_unit_test_secret";
