@@ -58,10 +58,13 @@ export const updateCartItemQuantity = async (req: Request, res: Response) => {
 
     } catch (error) {
         if (error instanceof Error) {
+            if (error.message === "CART_ITEM_NOT_FOUND") {
+                return res.status(404).json({ error: "Cart item not found." });
+            }
             if (error.message === "INVALID_QUANTITY") return res.status(400).json({ error: "Quantity must be a positive integer." });
             if (error.message === "INVALID_CART_ITEM_ID") {
                 return res.status(400).json({
-                    error: "Cart ID must be a positive integer.",
+                    error: "Cart item ID must be a positive integer.",
                 });
             }
             if (error.message === "INSUFFICIENT_STOCK") {
