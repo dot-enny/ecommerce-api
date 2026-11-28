@@ -8,8 +8,11 @@
     "build": "tsc --outDir dist",
     "start": "node dist/server.js",
     "test": "vitest run",
+    "test:ecomm": "vitest run src/modules/ecomm/tests",
     "db:up": "docker compose up -d postgres redis adminer",
     "db:down": "docker compose down",
+    "db:test:up": "docker compose --profile test up -d --wait postgres-test",
+    "db:test:down": "docker compose --profile test stop postgres-test",
     "seed": "tsx src/seed.ts"
   },
   "keywords": [],

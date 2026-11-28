@@ -12,6 +12,24 @@ services:
       - "5432:5432"
     volumes:
       - e-comm_pgdata:/var/lib/postgresql/data
+
+  postgres-test:
+    image: postgres:16-alpine
+    container_name: ecomm_test_postgres
+    profiles: ["test"]
+    environment:
+      POSTGRES_USER: ecomm_test_user
+      POSTGRES_PASSWORD: ecomm_test_password
+      POSTGRES_DB: ecomm_test_db
+    ports:
+      - "5433:5432"
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ecomm_test_user -d ecomm_test_db"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
       
   redis:
     image: redis:7-alpine
