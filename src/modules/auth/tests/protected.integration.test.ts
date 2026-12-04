@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import request from "supertest";
-import app from "../src/app.js";
-import { initDb, pool } from "../src/db.js";
+import app from "../../../app.js";
+import { initDb, pool } from "../../../db.js";
 import { cleanupTestUser, createTestUser } from "./test-helpers.js";
 
 describe("Protected routes", () => {
