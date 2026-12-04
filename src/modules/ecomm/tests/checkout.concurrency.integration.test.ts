@@ -1,0 +1,167 @@
+import { randomUUID } from "node:crypto";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import request from "supertest";
+
+const mocks = vi.hoisted(() => {
+  const redisValues = new Map<string, string>();
+  let paymentIntentSequence = 0;
+
+  return {
+    redisValues,
+    stripe: {
+      paymentIntents: {
+        create: vi.fn(async () => {
+          paymentIntentSequence += 1;
+          return {
+            id: `pi_test_${paymentIntentSequence}`,
+            client_secret: `pi_test_${paymentIntentSequence}_secret`,
+          };
+        }),
+        cancel: vi.fn(),
+        retrieve: vi.fn(),
+      },
+    },
+    redis: {
+      set: vi.fn(async (key: string, value: string, ...args: string[]) => {
+        if (args.includes("NX") && redisValues.has(key)) {
+          return null;
+        }
+
+        redisValues.set(key, value);
+        return "OK";
+      }),
+      get: vi.fn(async (key: string) => redisValues.get(key) ?? null),
+      del: vi.fn(async (key: string) => Number(redisValues.delete(key))),
+    },
+  };
+});
+
+vi.mock("../../../lib/stripe", () => ({ stripe: mocks.stripe }));
+vi.mock("../../../redis", () => ({ redis: mocks.redis }));
+
+import app from "../../../app.js";
+import { pool, initDb } from "../../../db.js";
+import { createEcommTestFixture } from "./test-helpers.js";
+
+describe("Checkout concurrency and idempotency", () => {
+  const fixtures: Awaited<ReturnType<typeof createEcommTestFixture>>[] = [];
+
+  beforeAll(async () => {
+    await initDb();
+  });
+
+  afterEach(async () => {
+    for (const fixture of fixtures.splice(0).reverse()) {
+      await fixture.cleanup();
+    }
+    mocks.redisValues.clear();
+    mocks.stripe.paymentIntents.create.mockClear();
+  });
+
+  afterAll(async () => {
+    await pool.end();
+  });
+
+  it("does not oversell when ten users checkout the last three units concurrently", async () => {
+    const productOwner = await createEcommTestFixture();
+    fixtures.push(productOwner);
+    const productId = await productOwner.createProduct({
+      name: "Limited stock keyboard",
+      priceCents: 15000,
+      stockQuantity: 3,
+    });
+
+    const buyers = await Promise.all(
+      Array.from({ length: 10 }, async () => {
+        const buyer = await createEcommTestFixture();
+        fixtures.push(buyer);
+        return buyer;
+      })
+    );
+
+    await Promise.all(
+      buyers.map(async (buyer) => {
+        const cartResult = await pool.query(
+          "INSERT INTO carts (user_id) VALUES ($1) RETURNING id",
+          [buyer.userId]
+        );
+        await pool.query(
+          "INSERT INTO cart_items (cart_id, product_id, quantity) VALUES ($1, $2, 1)",
+          [cartResult.rows[0].id, productId]
+        );
+      })
+    );
+
+    const responses = await Promise.all(
+      buyers.map((buyer) =>
+        request(app)
+          .post("/api/orders/checkout")
+          .set("Authorization", `Bearer ${buyer.token}`)
+          .set("Idempotency-Key", randomUUID())
+          .send()
+      )
+    );
+
+    expect(responses.filter((response) => response.status === 201)).toHaveLength(3);
+    expect(responses.filter((response) => response.status === 409)).toHaveLength(7);
+
+    const productResult = await pool.query(
+      "SELECT stock_quantity FROM products WHERE id = $1",
+      [productId]
+    );
+    expect(productResult.rows[0].stock_quantity).toBe(0);
+
+    const buyerIds = buyers.map((buyer) => buyer.userId);
+    const orderResult = await pool.query(
+      "SELECT id FROM orders WHERE user_id = ANY($1::int[])",
+      [buyerIds]
+    );
+    expect(orderResult.rows).toHaveLength(3);
+  });
+
+  it("replays the same order for the same idempotency key without deducting stock twice", async () => {
+    const fixture = await createEcommTestFixture();
+    fixtures.push(fixture);
+    const productId = await fixture.createProduct({
+      name: "Idempotency test keyboard",
+      priceCents: 15000,
+      stockQuantity: 3,
+    });
+    const cartResult = await pool.query(
+      "INSERT INTO carts (user_id) VALUES ($1) RETURNING id",
+      [fixture.userId]
+    );
+    await pool.query(
+      "INSERT INTO cart_items (cart_id, product_id, quantity) VALUES ($1, $2, 2)",
+      [cartResult.rows[0].id, productId]
+    );
+
+    const idempotencyKey = randomUUID();
+    const sendCheckout = () =>
+      request(app)
+        .post("/api/orders/checkout")
+        .set("Authorization", `Bearer ${fixture.token}`)
+        .set("Idempotency-Key", idempotencyKey)
+        .send();
+
+    const first = await sendCheckout();
+    const replay = await sendCheckout();
+
+    expect(first.status).toBe(201);
+    expect(replay.status).toBe(201);
+    expect(replay.body).toEqual(first.body);
+    expect(mocks.stripe.paymentIntents.create).toHaveBeenCalledTimes(1);
+
+    const productResult = await pool.query(
+      "SELECT stock_quantity FROM products WHERE id = $1",
+      [productId]
+    );
+    expect(productResult.rows[0].stock_quantity).toBe(1);
+
+    const ordersResult = await pool.query(
+      "SELECT id FROM orders WHERE user_id = $1",
+      [fixture.userId]
+    );
+    expect(ordersResult.rows).toHaveLength(1);
+  });
+});
