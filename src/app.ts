@@ -6,6 +6,7 @@ import authRoutes from "./modules/auth/routes/auth.routes";
 import protectedRoutes from "./modules/auth/routes/protected.routes";
 import cartRoutes from "./modules/ecomm/routes/cart.routes";
 import orderRoutes from "./modules/ecomm/routes/order.routes";
+import adminRoutes from "./modules/ecomm/routes/admin.routes";
 import { handleStripeWebhook } from "./modules/ecomm/controllers/webhook.controller";
 
 const app = express();
@@ -28,6 +29,7 @@ app.use('/api/auth', authRoutes);
 app.use('/api', requireAuth, protectedRoutes);
 app.use('/api', requireAuth, cartRoutes);
 app.use('/api/orders', orderRoutes);
+app.use('/api/admin', adminRoutes);
 
 export default app;
 
