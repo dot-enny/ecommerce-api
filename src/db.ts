@@ -13,7 +13,7 @@ export async function initDb() {
          id SERIAL PRIMARY KEY,
          email VARCHAR(255) UNIQUE NOT NULL,
          password_hash TEXT NOT NULL,
-         role VARCHAR(50) DEFAULT 'user' NOT NULL,
+         role VARCHAR(20) NOT NULL DEFAULT 'customer',
          created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
       );
 
