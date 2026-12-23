@@ -39,7 +39,7 @@ export async function initDb() {
 
       CREATE TABLE IF NOT EXISTS products (
          id SERIAL PRIMARY KEY,
-         category_id INTEGER REFERENCES categories(id),
+         category_id INTEGER NOT NULL REFERENCES categories(id),
          name VARCHAR NOT NULL,
          description TEXT,
          price_cents INTEGER NOT NULL,
