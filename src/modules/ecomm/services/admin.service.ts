@@ -70,3 +70,13 @@ export const updateProductService = async (product: UpdateProductInput, productI
 
   return updatedProduct;
 }
+
+export const updateProductStockService = async (stockQuantity: number, productId: number) => {
+  const updatedProduct = await adminRepo.updateProductStock(stockQuantity, productId);
+
+  if (!updatedProduct) {
+    throw new ProductNotFoundError();
+  }
+
+  return updatedProduct;
+}

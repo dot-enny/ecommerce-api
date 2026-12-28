@@ -70,3 +70,19 @@ export const updateProduct = async (product: UpdateProductInput, productId: numb
 
     return result.rows[0] ?? null
 }
+
+export const updateProductStock = async (stockQuantity: number, productId: number) => {
+    const result = await pool.query(
+        `
+            UPDATE products
+            SET stock_quantity = $1
+            WHERE id = $2
+              AND deleted_at IS NULL
+            RETURNING id, category_id, name, description, price_cents,
+                      stock_quantity, created_at, deleted_at;
+        `,
+        [stockQuantity, productId]
+    )
+
+    return result.rows[0] ?? null
+}

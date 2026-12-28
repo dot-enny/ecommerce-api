@@ -182,4 +182,50 @@ describe("Admin product endpoint", () => {
     expect(response.status).toBe(400);
     expect(response.body.error).toBe("Provide at least one product field to update.");
   });
+
+  it("updates stock to the requested non-negative quantity", async () => {
+    fixture = await createEcommTestFixture();
+    const categoryId = await createCategoryForTest();
+    const productId = await createProductForTest(categoryId);
+
+    const response = await request(app)
+      .post(`/api/admin/products/${productId}/stock`)
+      .set(adminAuthHeader())
+      .send({ stock_quantity: 0 });
+
+    expect(response.status).toBe(200);
+    expect(response.body.product).toMatchObject({
+      id: productId,
+      stock_quantity: 0,
+    });
+  });
+
+  it("rejects a negative stock quantity", async () => {
+    fixture = await createEcommTestFixture();
+    const categoryId = await createCategoryForTest();
+    const productId = await createProductForTest(categoryId);
+
+    const response = await request(app)
+      .post(`/api/admin/products/${productId}/stock`)
+      .set(adminAuthHeader())
+      .send({ stock_quantity: -1 });
+
+    expect(response.status).toBe(400);
+    expect(response.body.error).toBe("stock_quantity must be a non-negative integer.");
+  });
+
+  it("returns 404 when updating stock for a soft-deleted product", async () => {
+    fixture = await createEcommTestFixture();
+    const categoryId = await createCategoryForTest();
+    const productId = await createProductForTest(categoryId);
+    await pool.query("UPDATE products SET deleted_at = NOW() WHERE id = $1", [productId]);
+
+    const response = await request(app)
+      .post(`/api/admin/products/${productId}/stock`)
+      .set(adminAuthHeader())
+      .send({ stock_quantity: 7 });
+
+    expect(response.status).toBe(404);
+    expect(response.body.error).toBe("Active product not found.");
+  });
 });

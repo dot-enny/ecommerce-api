@@ -1,5 +1,5 @@
 import { Request, Response } from 'express';
-import { createCategoryService, createProductService, ProductNotFoundError, updateProductService } from '../services/admin.service';
+import { createCategoryService, createProductService, ProductNotFoundError, updateProductService, updateProductStockService } from '../services/admin.service';
 import { isNonNegativeInteger, isPositiveInteger } from '../utils';
 import type { CreateProductInput, UpdateProductInput } from '../admin.types';
 
@@ -118,8 +118,30 @@ export async function updateProductInfo(req: Request, res: Response) {
 }
 
 export async function updateProductStock(req: Request, res: Response) {
+    const productId = Number(req.params.id);
+    if (!isPositiveInteger(productId)) {
+        return res.status(400).json({ error: 'Product ID must be a positive integer.' });
+    }
+
+    if (typeof req.body !== 'object' || req.body === null || Array.isArray(req.body)) {
+        return res.status(400).json({ error: 'Request body must be an object.' });
+    }
+
     const { stock_quantity } = req.body;
-    const { id: product_id } = req.params;
+    if (!isNonNegativeInteger(stock_quantity)) {
+        return res.status(400).json({ error: 'stock_quantity must be a non-negative integer.' });
+    }
+
+    try {
+        const product = await updateProductStockService(stock_quantity, productId);
+        return res.status(200).json({ product });
+    } catch (error) {
+        if (error instanceof ProductNotFoundError) {
+            return res.status(404).json({ error: error.message });
+        }
+        console.error('Error updating product stock:', error);
+        return res.status(500).json({ error: 'Internal server error.' });
+    }
 }
 
 export async function updateOrderStatus(req: Request, res: Response) {
