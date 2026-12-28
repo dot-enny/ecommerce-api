@@ -48,6 +48,23 @@ describe("Admin category endpoint", () => {
     expect(first.status).toBe(201);
     expect(first.body.category.slug).toBe(categorySlug);
 
+    const creationAudit = await pool.query(
+      `SELECT action, old_value, new_value
+       FROM admin_audit_logs
+       WHERE admin_id = $1 AND entity_type = 'category' AND entity_id = $2`,
+      [fixture.userId, first.body.category.id]
+    );
+    expect(creationAudit.rows).toHaveLength(1);
+    expect(creationAudit.rows[0]).toMatchObject({
+      action: "category.created",
+      old_value: null,
+      new_value: {
+        id: first.body.category.id,
+        name: categoryName,
+        slug: categorySlug,
+      },
+    });
+
     // Different casing, same generated slug.
     const duplicate = await request(app)
       .post("/api/admin/categories")

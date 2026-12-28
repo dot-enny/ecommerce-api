@@ -108,6 +108,18 @@ describe("Admin lifecycle endpoints", () => {
 
     expect(delivered.status).toBe(200);
     expect(delivered.body.order.status).toBe("delivered");
+
+    const statusAudit = await pool.query(
+      `SELECT old_value, new_value
+       FROM admin_audit_logs
+       WHERE admin_id = $1 AND entity_type = 'order' AND entity_id = $2
+       ORDER BY id`,
+      [fixture.userId, orderId]
+    );
+    expect(statusAudit.rows).toEqual([
+      { old_value: { status: "paid" }, new_value: { status: "shipped" } },
+      { old_value: { status: "shipped" }, new_value: { status: "delivered" } },
+    ]);
   });
 
   it("rejects invalid order statuses and disallowed transitions", async () => {

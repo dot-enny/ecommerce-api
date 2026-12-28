@@ -91,6 +91,24 @@ describe("Admin product endpoint", () => {
     });
 
     productIds.push(response.body.product.id);
+
+    const creationAudit = await pool.query(
+      `SELECT action, old_value, new_value
+       FROM admin_audit_logs
+       WHERE admin_id = $1 AND entity_type = 'product' AND entity_id = $2`,
+      [fixture.userId, response.body.product.id]
+    );
+    expect(creationAudit.rows).toHaveLength(1);
+    expect(creationAudit.rows[0]).toMatchObject({
+      action: "product.created",
+      old_value: null,
+      new_value: {
+        name: "Test keyboard",
+        category_id: categoryId,
+        price_cents: 2599,
+        stock_quantity: 5,
+      },
+    });
   });
 
   it("rejects a category that no longer exists", async () => {
@@ -134,6 +152,16 @@ describe("Admin product endpoint", () => {
       price_cents: 2500,
       stock_quantity: 3,
     });
+
+    const updateAudit = await pool.query(
+      `SELECT old_value, new_value
+       FROM admin_audit_logs
+       WHERE admin_id = $1 AND entity_id = $2 AND action = 'product.updated'`,
+      [fixture.userId, productId]
+    );
+    expect(updateAudit.rows).toHaveLength(1);
+    expect(updateAudit.rows[0].old_value.name).toBe("Product to update");
+    expect(updateAudit.rows[0].new_value.name).toBe("Renamed product");
   });
 
   it("clears the description when explicitly set to null", async () => {
@@ -197,6 +225,18 @@ describe("Admin product endpoint", () => {
     expect(response.body.product).toMatchObject({
       id: productId,
       stock_quantity: 0,
+    });
+
+    const stockAudit = await pool.query(
+      `SELECT old_value, new_value
+       FROM admin_audit_logs
+       WHERE admin_id = $1 AND entity_id = $2 AND action = 'product.stock_updated'`,
+      [fixture.userId, productId]
+    );
+    expect(stockAudit.rows).toHaveLength(1);
+    expect(stockAudit.rows[0]).toMatchObject({
+      old_value: { stock_quantity: 3 },
+      new_value: { stock_quantity: 0 },
     });
   });
 

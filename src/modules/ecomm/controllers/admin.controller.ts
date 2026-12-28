@@ -5,13 +5,14 @@ import { isAdminOrderStatus } from '../admin.types';
 import type { CreateProductInput, UpdateProductInput } from '../admin.types';
 
 export async function createCategory(req: Request, res: Response) {
+    const adminId = req.user!.userId;
     const { category_name } = req.body;
 
     if (typeof category_name !== "string") return res.status(400).json({ error: 'category name must be a string' })
     if (!(category_name?.trim())) return res.status(400).json({ error: 'category name is required' })
 
     try {
-        const data = await createCategoryService(category_name)
+        const data = await createCategoryService(category_name, adminId)
         return res.status(201).json({ category: data });
 
     } catch (error) {
@@ -25,6 +26,7 @@ export async function createCategory(req: Request, res: Response) {
 }
 
 export async function createProduct(req: Request, res: Response) {
+    const adminId = req.user!.userId;
     const { name, category_id, description, price_cents, stock_quantity } = req.body;
 
     if (typeof name !== "string") return res.status(400).json({ error: 'product name must be a string' })
@@ -46,7 +48,7 @@ export async function createProduct(req: Request, res: Response) {
     };
 
     try {
-        const data = await createProductService(product)
+        const data = await createProductService(product, adminId)
         return res.status(201).json({ product: data });
 
     } catch (error) {
@@ -59,6 +61,7 @@ export async function createProduct(req: Request, res: Response) {
 }
 
 export async function updateProductInfo(req: Request, res: Response) {
+    const adminId = req.user!.userId;
     const productIdText = req.params.id;
     const productId = Number(productIdText);
     if (!isPositiveInteger(productId)) {
@@ -102,7 +105,7 @@ export async function updateProductInfo(req: Request, res: Response) {
     }
 
     try {
-        const data = await updateProductService(product, productId)
+        const data = await updateProductService(product, productId, adminId)
         return res.status(200).json({ product: data });
 
     } catch (error) {
@@ -119,6 +122,7 @@ export async function updateProductInfo(req: Request, res: Response) {
 }
 
 export async function updateProductStock(req: Request, res: Response) {
+    const adminId = req.user!.userId;
     const productId = Number(req.params.id);
     if (!isPositiveInteger(productId)) {
         return res.status(400).json({ error: 'Product ID must be a positive integer.' });
@@ -134,7 +138,7 @@ export async function updateProductStock(req: Request, res: Response) {
     }
 
     try {
-        const product = await updateProductStockService(stock_quantity, productId);
+        const product = await updateProductStockService(stock_quantity, productId, adminId);
         return res.status(200).json({ product });
     } catch (error) {
         if (error instanceof ProductNotFoundError) {
@@ -146,6 +150,7 @@ export async function updateProductStock(req: Request, res: Response) {
 }
 
 export async function updateOrderStatus(req: Request, res: Response) {
+    const adminId = req.user!.userId;
     const orderId = Number(req.params.id);
 
     if (!isPositiveInteger(orderId)) {
@@ -162,7 +167,7 @@ export async function updateOrderStatus(req: Request, res: Response) {
     }
 
     try {
-        const order = await updateOrderStatusService(order_status, orderId);
+        const order = await updateOrderStatusService(order_status, orderId, adminId);
         return res.status(200).json({ order });
     } catch (error) {
         if (error instanceof OrderNotFoundError) {

@@ -21,12 +21,12 @@ function hasNoCategory(error: unknown): boolean {
     && error.constraint === 'products_category_id_fkey';
 }
 
-export const createCategoryService = async (categoryName: string) => {
+export const createCategoryService = async (categoryName: string, adminId: number) => {
   const categorySlug = generateSlug(categoryName);
   if (!categorySlug) throw new Error('INVALID_CATEGORY_NAME');
 
   try {
-    return await adminRepo.createCategory(categoryName, categorySlug)
+    return await adminRepo.createCategory(categoryName, categorySlug, adminId)
   } catch (error) {
     if (isSlugConflict(error)) {
       throw new Error('CATEGORY_ALREADY_EXISTS');
@@ -35,9 +35,9 @@ export const createCategoryService = async (categoryName: string) => {
   }
 }
 
-export const createProductService = async (product: CreateProductInput) => {
+export const createProductService = async (product: CreateProductInput, adminId: number) => {
   try {
-    return await adminRepo.createProduct(product)
+    return await adminRepo.createProduct(product, adminId)
   } catch (error) {
     if (hasNoCategory(error)) {
       throw new Error('INVALID_PRODUCT_CATEGORY');
@@ -67,10 +67,10 @@ export class InvalidOrderTransitionError extends Error {
   }
 }
 
-export const updateProductService = async (product: UpdateProductInput, productId: number) => {
+export const updateProductService = async (product: UpdateProductInput, productId: number, adminId: number) => {
   let updatedProduct;
   try {
-    updatedProduct = await adminRepo.updateProduct(product, productId)
+    updatedProduct = await adminRepo.updateProduct(product, productId, adminId)
   } catch (error) {
     if (hasNoCategory(error)) {
       throw new Error('INVALID_PRODUCT_CATEGORY');
@@ -85,8 +85,8 @@ export const updateProductService = async (product: UpdateProductInput, productI
   return updatedProduct;
 }
 
-export const updateProductStockService = async (stockQuantity: number, productId: number) => {
-  const updatedProduct = await adminRepo.updateProductStock(stockQuantity, productId);
+export const updateProductStockService = async (stockQuantity: number, productId: number, adminId: number) => {
+  const updatedProduct = await adminRepo.updateProductStock(stockQuantity, productId, adminId);
 
   if (!updatedProduct) {
     throw new ProductNotFoundError();
@@ -95,11 +95,12 @@ export const updateProductStockService = async (stockQuantity: number, productId
   return updatedProduct;
 }
 
-export const updateOrderStatusService = async (orderStatus: AdminOrderStatus, orderId: number) => {
+export const updateOrderStatusService = async (orderStatus: AdminOrderStatus, orderId: number, adminId: number) => {
   const result = await adminRepo.updateOrderStatus(
     orderStatus,
     orderId,
-    ADMIN_ORDER_TRANSITIONS[orderStatus]
+    ADMIN_ORDER_TRANSITIONS[orderStatus],
+    adminId
   );
 
   if (result.kind === 'not_found') {
