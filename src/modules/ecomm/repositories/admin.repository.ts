@@ -1,5 +1,5 @@
 import { pool } from "../../../db.js";
-import { CreateProductInput } from "../admin.types.js";
+import type { CreateProductInput, UpdateProductInput } from "../admin.types.js";
 
 
 export const createCategory = async (categoryName: string, categorySlug: string) => {
@@ -28,4 +28,45 @@ export const createProduct = async (product: CreateProductInput) => {
     )
 
     return result.rows[0]
+}
+
+export const updateProduct = async (product: UpdateProductInput, productId: number) => {
+    const assignments: string[] = [];
+    const values: (string | number | null)[] = [];
+
+    if (product.name !== undefined) {
+        values.push(product.name);
+        assignments.push(`name = $${values.length}`);
+    }
+    if (product.category_id !== undefined) {
+        values.push(product.category_id);
+        assignments.push(`category_id = $${values.length}`);
+    }
+    if (product.description !== undefined) {
+        values.push(product.description);
+        assignments.push(`description = $${values.length}`);
+    }
+    if (product.price_cents !== undefined) {
+        values.push(product.price_cents);
+        assignments.push(`price_cents = $${values.length}`);
+    }
+
+    if (assignments.length === 0) {
+        throw new Error("PRODUCT_UPDATE_EMPTY");
+    }
+
+    values.push(productId);
+    const result = await pool.query(
+        `
+            UPDATE products
+            SET ${assignments.join(", ")}
+            WHERE id = $${values.length}
+              AND deleted_at IS NULL
+            RETURNING id, category_id, name, description, price_cents,
+                      stock_quantity, created_at, deleted_at;
+        `,
+        values
+    )
+
+    return result.rows[0] ?? null
 }

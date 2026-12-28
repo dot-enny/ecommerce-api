@@ -46,6 +46,18 @@ describe("Admin product endpoint", () => {
     return categoryId;
   }
 
+  async function createProductForTest(categoryId: number) {
+    const result = await pool.query(
+      `INSERT INTO products (category_id, name, description, price_cents, stock_quantity)
+       VALUES ($1, $2, $3, $4, $5)
+       RETURNING id`,
+      [categoryId, "Product to update", "Original description", 2500, 3]
+    );
+    const productId = result.rows[0].id as number;
+    productIds.push(productId);
+    return productId;
+  }
+
   function adminAuthHeader() {
     const token = signAccessToken({
       userId: fixture!.userId,
@@ -101,5 +113,73 @@ describe("Admin product endpoint", () => {
 
     expect(response.status).toBe(400);
     expect(response.body.error).toBe("invalid product category");
+  });
+
+  it("updates only supplied fields and preserves the rest", async () => {
+    fixture = await createEcommTestFixture();
+    const categoryId = await createCategoryForTest();
+    const productId = await createProductForTest(categoryId);
+
+    const response = await request(app)
+      .patch(`/api/admin/products/${productId}`)
+      .set(adminAuthHeader())
+      .send({ name: "Renamed product" });
+
+    expect(response.status).toBe(200);
+    expect(response.body.product).toMatchObject({
+      id: productId,
+      category_id: categoryId,
+      name: "Renamed product",
+      description: "Original description",
+      price_cents: 2500,
+      stock_quantity: 3,
+    });
+  });
+
+  it("clears the description when explicitly set to null", async () => {
+    fixture = await createEcommTestFixture();
+    const categoryId = await createCategoryForTest();
+    const productId = await createProductForTest(categoryId);
+
+    const response = await request(app)
+      .patch(`/api/admin/products/${productId}`)
+      .set(adminAuthHeader())
+      .send({ description: null });
+
+    expect(response.status).toBe(200);
+    expect(response.body.product).toMatchObject({
+      id: productId,
+      name: "Product to update",
+      description: null,
+      price_cents: 2500,
+      stock_quantity: 3,
+    });
+  });
+
+  it("returns 404 when the product is soft-deleted", async () => {
+    fixture = await createEcommTestFixture();
+    const categoryId = await createCategoryForTest();
+    const productId = await createProductForTest(categoryId);
+    await pool.query("UPDATE products SET deleted_at = NOW() WHERE id = $1", [productId]);
+
+    const response = await request(app)
+      .patch(`/api/admin/products/${productId}`)
+      .set(adminAuthHeader())
+      .send({ name: "Renamed product" });
+
+    expect(response.status).toBe(404);
+    expect(response.body.error).toBe("Active product not found.");
+  });
+
+  it("rejects an empty patch body", async () => {
+    fixture = await createEcommTestFixture();
+
+    const response = await request(app)
+      .patch("/api/admin/products/1")
+      .set(adminAuthHeader())
+      .send({});
+
+    expect(response.status).toBe(400);
+    expect(response.body.error).toBe("Provide at least one product field to update.");
   });
 });

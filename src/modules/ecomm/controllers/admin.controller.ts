@@ -1,7 +1,7 @@
 import { Request, Response } from 'express';
-import { createCategoryService, createProductService } from '../services/admin.service';
+import { createCategoryService, createProductService, ProductNotFoundError, updateProductService } from '../services/admin.service';
 import { isNonNegativeInteger, isPositiveInteger } from '../utils';
-import { CreateProductInput } from '../admin.types';
+import type { CreateProductInput, UpdateProductInput } from '../admin.types';
 
 export async function createCategory(req: Request, res: Response) {
     const { category_name } = req.body;
@@ -55,4 +55,84 @@ export async function createProduct(req: Request, res: Response) {
         console.error('Error creating product:', error);
         return res.status(500).json({ error: 'Internal server error.' });
     }
+}
+
+export async function updateProductInfo(req: Request, res: Response) {
+    const productIdText = req.params.id;
+    const productId = Number(productIdText);
+    if (!isPositiveInteger(productId)) {
+        return res.status(400).json({ error: 'Product ID must be a positive integer.' });
+    }
+
+    if (typeof req.body !== 'object' || req.body === null || Array.isArray(req.body)) {
+        return res.status(400).json({ error: 'Request body must be an object.' });
+    }
+
+    const { name, category_id, description, price_cents } = req.body;
+
+    const product: UpdateProductInput = {};
+    if (name !== undefined) {
+        if (typeof name !== 'string' || !name.trim()) {
+            return res.status(400).json({ error: 'Product name must be a non-empty string.' });
+        }
+        product.name = name.trim();
+    }
+    if (category_id !== undefined) {
+        if (!isPositiveInteger(category_id)) {
+            return res.status(400).json({ error: 'category_id must be a positive integer.' });
+        }
+        product.category_id = category_id;
+    }
+    if (description !== undefined) {
+        if (description !== null && typeof description !== 'string') {
+            return res.status(400).json({ error: 'Product description must be a string or null.' });
+        }
+        product.description = typeof description === 'string' ? description.trim() : null;
+    }
+    if (price_cents !== undefined) {
+        if (!isPositiveInteger(price_cents)) {
+            return res.status(400).json({ error: 'price_cents must be a positive integer.' });
+        }
+        product.price_cents = price_cents;
+    }
+
+    if (Object.keys(product).length === 0) {
+        return res.status(400).json({ error: 'Provide at least one product field to update.' });
+    }
+
+    try {
+        const data = await updateProductService(product, productId)
+        return res.status(200).json({ product: data });
+
+    } catch (error) {
+        if (error instanceof ProductNotFoundError) {
+            return res.status(404).json({ error: error.message });
+        }
+        if (error instanceof Error) {
+            if (error.message == 'INVALID_PRODUCT_CATEGORY') return res.status(400).json({ error: 'invalid product category' });
+        }
+        console.error('Error updating product:', error);
+        return res.status(500).json({ error: 'Internal server error.' });
+    }
+
+}
+
+export async function updateProductStock(req: Request, res: Response) {
+    const { stock_quantity } = req.body;
+    const { id: product_id } = req.params;
+}
+
+export async function updateOrderStatus(req: Request, res: Response) {
+    const { name, category_id, description, price_cents, stock_quantity } = req.body;
+
+}
+
+export async function removeProduct(req: Request, res: Response) {
+    const { name, category_id, description, price_cents, stock_quantity } = req.body;
+
+}
+
+export async function restoreProduct(req: Request, res: Response) {
+    const { name, category_id, description, price_cents, stock_quantity } = req.body;
+
 }

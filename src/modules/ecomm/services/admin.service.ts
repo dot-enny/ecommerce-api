@@ -1,5 +1,5 @@
 
-import { CreateProductInput } from '../admin.types.js';
+import type { CreateProductInput, UpdateProductInput } from '../admin.types.js';
 import * as adminRepo from '../repositories/admin.repository.js'
 import { generateSlug } from '../utils.js'
 
@@ -44,4 +44,29 @@ export const createProductService = async (product: CreateProductInput) => {
     }
     throw error;
   }
+}
+
+export class ProductNotFoundError extends Error {
+  constructor() {
+    super('Active product not found.');
+    this.name = 'ProductNotFoundError';
+  }
+}
+
+export const updateProductService = async (product: UpdateProductInput, productId: number) => {
+  let updatedProduct;
+  try {
+    updatedProduct = await adminRepo.updateProduct(product, productId)
+  } catch (error) {
+    if (hasNoCategory(error)) {
+      throw new Error('INVALID_PRODUCT_CATEGORY');
+    }
+    throw error;
+  }
+
+  if (!updatedProduct) {
+    throw new ProductNotFoundError();
+  }
+
+  return updatedProduct;
 }
