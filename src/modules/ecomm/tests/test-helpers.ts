@@ -14,6 +14,16 @@ export async function createEcommTestFixture() {
   );
   const userId: number = userResult.rows[0].id;
   const token = signAccessToken({ userId, role: "user" });
+  const categorySuffix = randomUUID();
+  const categoryResult = await pool.query(
+    `
+      INSERT INTO categories (name, slug)
+      VALUES ($1, $2)
+      RETURNING id
+    `,
+    [`E-commerce test category ${categorySuffix}`, `ecomm-test-${categorySuffix}`]
+  );
+  const categoryId: number = categoryResult.rows[0].id;
   const productIds: number[] = [];
 
   return {
@@ -30,11 +40,11 @@ export async function createEcommTestFixture() {
     } = {}) {
       const result = await pool.query(
         `
-          INSERT INTO products (name, price_cents, stock_quantity)
-          VALUES ($1, $2, $3)
+          INSERT INTO products (category_id, name, price_cents, stock_quantity)
+          VALUES ($1, $2, $3, $4)
           RETURNING id
         `,
-        [name, priceCents, stockQuantity]
+        [categoryId, name, priceCents, stockQuantity]
       );
       const productId: number = result.rows[0].id;
       productIds.push(productId);
@@ -46,6 +56,7 @@ export async function createEcommTestFixture() {
       if (productIds.length > 0) {
         await pool.query("DELETE FROM products WHERE id = ANY($1::int[])", [productIds]);
       }
+      await pool.query("DELETE FROM categories WHERE id = $1", [categoryId]);
     },
   };
 }

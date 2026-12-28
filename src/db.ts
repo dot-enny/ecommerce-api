@@ -42,8 +42,9 @@ export async function initDb() {
          category_id INTEGER NOT NULL REFERENCES categories(id),
          name VARCHAR NOT NULL,
          description TEXT,
-         price_cents INTEGER NOT NULL,
-         stock_quantity INTEGER NOT NULL DEFAULT 0,
+         price_cents INTEGER NOT NULL CHECK (price_cents > 0),
+         stock_quantity INTEGER NOT NULL DEFAULT 0 CHECK (stock_quantity >= 0),
+         deleted_at TIMESTAMPTZ,
          created_at TIMESTAMPTZ DEFAULT NOW()
       );
 
@@ -65,7 +66,7 @@ export async function initDb() {
          id SERIAL PRIMARY KEY,
          user_id INTEGER REFERENCES users(id),
          status VARCHAR(20) NOT NULL DEFAULT 'pending'
-            CHECK (status IN ('pending', 'paid', 'shipped', 'cancelled')),
+            CHECK (status IN ('pending', 'paid', 'shipped', 'cancelled', 'delivered')),
          total_amount_cents INTEGER NOT NULL,
          payment_intent_id VARCHAR(255) UNIQUE,
          created_at TIMESTAMPTZ DEFAULT NOW()
@@ -81,9 +82,21 @@ export async function initDb() {
          unit_price_cents INTEGER NOT NULL
       );
 
+      CREATE TABLE IF NOT EXISTS admin_audit_logs (
+         id SERIAL PRIMARY KEY,
+         admin_id INTEGER REFERENCES users(id),
+         action VARCHAR(50) NOT NULL,
+         entity_type VARCHAR(50) NOT NULL,
+         entity_id INTEGER NOT NULL,
+         old_value JSONB,
+         new_value JSONB,
+         created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+
       CREATE INDEX IF NOT EXISTS idx_products_category ON products(category_id);
       CREATE INDEX IF NOT EXISTS idx_orders_user ON orders(user_id);
       CREATE INDEX IF NOT EXISTS idx_order_items_order ON order_items(order_id);
+      CREATE INDEX IF NOT EXISTS idx_audit_entity ON admin_audit_logs (entity_type, entity_id, created_at DESC);
   `;
    await pool.query(schema);
    console.log('Postgres schema verified and ready.');
