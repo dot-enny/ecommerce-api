@@ -37,7 +37,8 @@ export async function createPendingOrderFromCart(
         ci.quantity,
         p.name AS product_name,
         p.price_cents,
-        p.stock_quantity
+        p.stock_quantity,
+        p.deleted_at IS NULL AS is_active
       FROM carts c
       JOIN cart_items ci ON ci.cart_id = c.id
       JOIN products p ON p.id = ci.product_id
@@ -56,12 +57,12 @@ export async function createPendingOrderFromCart(
     let totalAmountCents = 0;
 
     for (const item of items) {
-    //   if (!item.is_active) {
-    //     throw new CheckoutError(
-    //       `Product "${item.product_name}" is no longer available.`,
-    //       409
-    //     );
-    //   }
+      if (!item.is_active) {
+        throw new CheckoutError(
+          `Product "${item.product_name}" is no longer available.`,
+          409
+        );
+      }
 
       if (item.stock_quantity < item.quantity) {
         throw new CheckoutError(

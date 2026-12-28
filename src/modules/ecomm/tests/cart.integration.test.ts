@@ -2,6 +2,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import request from "supertest";
 import app from "../../../app.js";
 import { pool, initDb } from "../../../db.js";
+import { signAccessToken } from "../../auth/auth.utils.js";
 import { createEcommTestFixture } from "./test-helpers.js";
 
 describe("Cart endpoints", () => {
@@ -100,5 +101,27 @@ describe("Cart endpoints", () => {
     } finally {
       await otherUser.cleanup();
     }
+  });
+
+  it("does not allow discontinued products to be added to a cart", async () => {
+    fixture = await createEcommTestFixture();
+    const productId = await fixture.createProduct();
+    const adminToken = signAccessToken({
+      userId: fixture.userId,
+      role: "admin",
+    });
+
+    const discontinued = await request(app)
+      .delete(`/api/admin/products/${productId}`)
+      .set("Authorization", `Bearer ${adminToken}`);
+    expect(discontinued.status).toBe(200);
+
+    const response = await request(app)
+      .post("/api/cart/items")
+      .set("Authorization", `Bearer ${fixture.token}`)
+      .send({ product_id: productId, quantity: 1 });
+
+    expect(response.status).toBe(404);
+    expect(response.body.error).toBe("Product not found.");
   });
 });

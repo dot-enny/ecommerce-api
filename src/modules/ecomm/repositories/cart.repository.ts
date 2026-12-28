@@ -25,7 +25,8 @@ export const findCartItemsByUserId = async (userId: number) => {
         p.name,
         p.price_cents AS unit_price_cents,
         ci.quantity,
-        p.price_cents * ci.quantity AS subtotal_cents
+        p.price_cents * ci.quantity AS subtotal_cents,
+        COALESCE(p.deleted_at IS NULL, FALSE) AS is_active
       FROM carts c
       LEFT JOIN cart_items ci ON ci.cart_id = c.id
       LEFT JOIN products p ON p.id = ci.product_id
@@ -66,6 +67,7 @@ export const addItemToCart = async (
         SELECT id, stock_quantity
         FROM products
         WHERE id = $1
+          AND deleted_at IS NULL
         FOR UPDATE
       `,
       [productId]
@@ -130,6 +132,7 @@ export const updateCartItemQuantity = async (
         JOIN products p ON p.id = ci.product_id
         WHERE ci.id = $1
           AND c.user_id = $2
+          AND p.deleted_at IS NULL
         FOR UPDATE OF ci, p
       `,
       [cartItemId, userId]

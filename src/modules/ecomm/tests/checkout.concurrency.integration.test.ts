@@ -41,6 +41,7 @@ vi.mock("../../../redis", () => ({ redis: mocks.redis }));
 
 import app from "../../../app.js";
 import { pool, initDb } from "../../../db.js";
+import { signAccessToken } from "../../auth/auth.utils.js";
 import { createEcommTestFixture } from "./test-helpers.js";
 
 describe("Checkout concurrency and idempotency", () => {
@@ -163,5 +164,48 @@ describe("Checkout concurrency and idempotency", () => {
       [fixture.userId]
     );
     expect(ordersResult.rows).toHaveLength(1);
+  });
+
+  it("rejects checkout when a cart contains a discontinued product", async () => {
+    const fixture = await createEcommTestFixture();
+    fixtures.push(fixture);
+    const productId = await fixture.createProduct({
+      name: "Discontinued checkout product",
+      priceCents: 1500,
+      stockQuantity: 4,
+    });
+    const cartResult = await pool.query(
+      "INSERT INTO carts (user_id) VALUES ($1) RETURNING id",
+      [fixture.userId]
+    );
+    await pool.query(
+      "INSERT INTO cart_items (cart_id, product_id, quantity) VALUES ($1, $2, 1)",
+      [cartResult.rows[0].id, productId]
+    );
+
+    const adminToken = signAccessToken({
+      userId: fixture.userId,
+      role: "admin",
+    });
+    const discontinued = await request(app)
+      .delete(`/api/admin/products/${productId}`)
+      .set("Authorization", `Bearer ${adminToken}`);
+    expect(discontinued.status).toBe(200);
+
+    const checkout = await request(app)
+      .post("/api/orders/checkout")
+      .set("Authorization", `Bearer ${fixture.token}`)
+      .set("Idempotency-Key", randomUUID())
+      .send();
+
+    expect(checkout.status).toBe(409);
+    expect(checkout.body.error).toContain("no longer available");
+    expect(mocks.stripe.paymentIntents.create).not.toHaveBeenCalled();
+
+    const cartItem = await pool.query(
+      "SELECT id FROM cart_items WHERE cart_id = $1 AND product_id = $2",
+      [cartResult.rows[0].id, productId]
+    );
+    expect(cartItem.rows).toHaveLength(1);
   });
 });
