@@ -1,6 +1,7 @@
 import { Request, Response } from 'express';
-import { createCategoryService, createProductService, ProductNotFoundError, updateProductService, updateProductStockService } from '../services/admin.service';
+import { createCategoryService, createProductService, InvalidOrderTransitionError, OrderNotFoundError, ProductNotFoundError, removeProductService, restoreProductService, updateOrderStatusService, updateProductService, updateProductStockService } from '../services/admin.service';
 import { isNonNegativeInteger, isPositiveInteger } from '../utils';
+import { isAdminOrderStatus } from '../admin.types';
 import type { CreateProductInput, UpdateProductInput } from '../admin.types';
 
 export async function createCategory(req: Request, res: Response) {
@@ -145,16 +146,70 @@ export async function updateProductStock(req: Request, res: Response) {
 }
 
 export async function updateOrderStatus(req: Request, res: Response) {
-    const { name, category_id, description, price_cents, stock_quantity } = req.body;
+    const orderId = Number(req.params.id);
 
+    if (!isPositiveInteger(orderId)) {
+        return res.status(400).json({ error: 'Order ID must be a positive integer.' });
+    }
+
+    if (typeof req.body !== 'object' || req.body === null || Array.isArray(req.body)) {
+        return res.status(400).json({ error: 'Request body must be an object.' });
+    }
+
+    const { order_status } = req.body;
+    if (!isAdminOrderStatus(order_status)) {
+        return res.status(400).json({ error: 'order_status must be "shipped" or "delivered".' });
+    }
+
+    try {
+        const order = await updateOrderStatusService(order_status, orderId);
+        return res.status(200).json({ order });
+    } catch (error) {
+        if (error instanceof OrderNotFoundError) {
+            return res.status(404).json({ error: error.message });
+        }
+        if (error instanceof InvalidOrderTransitionError) {
+            return res.status(409).json({ error: error.message });
+        }
+        console.error('Error updating order status:', error);
+        return res.status(500).json({ error: 'Internal server error.' });
+    }
 }
 
 export async function removeProduct(req: Request, res: Response) {
-    const { name, category_id, description, price_cents, stock_quantity } = req.body;
+    const userId = req.user!.userId;
+    const productId = Number(req.params.id);
+    if (!isPositiveInteger(productId)) {
+        return res.status(400).json({ error: 'Product ID must be a positive integer.' });
+    }
 
+    try {
+        const product = await removeProductService(userId, productId);
+        return res.status(200).json({ product });
+    } catch (error) {
+        if (error instanceof ProductNotFoundError) {
+            return res.status(404).json({ error: error.message });
+        }
+        console.error('Error discontinuing product', error);
+        return res.status(500).json({ error: 'Internal server error.' });
+    }
 }
 
 export async function restoreProduct(req: Request, res: Response) {
-    const { name, category_id, description, price_cents, stock_quantity } = req.body;
+    const userId = req.user!.userId;
+    const productId = Number(req.params.id);
+    if (!isPositiveInteger(productId)) {
+        return res.status(400).json({ error: 'Product ID must be a positive integer.' });
+    }
 
+    try {
+        const product = await restoreProductService(userId, productId);
+        return res.status(200).json({ product });
+    } catch (error) {
+        if (error instanceof ProductNotFoundError) {
+            return res.status(404).json({ error: error.message });
+        }
+        console.error('Error restoring product', error);
+        return res.status(500).json({ error: 'Internal server error.' });
+    }
 }

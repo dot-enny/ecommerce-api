@@ -52,6 +52,7 @@ export async function createEcommTestFixture() {
     },
     async cleanup() {
       await pool.query("DELETE FROM orders WHERE user_id = $1", [userId]);
+      await pool.query("DELETE FROM admin_audit_logs WHERE admin_id = $1", [userId]);
       await pool.query("DELETE FROM users WHERE id = $1", [userId]);
       if (productIds.length > 0) {
         await pool.query("DELETE FROM products WHERE id = ANY($1::int[])", [productIds]);

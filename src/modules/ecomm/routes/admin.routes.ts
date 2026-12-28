@@ -12,6 +12,6 @@ router.patch('/products/:id', updateProductInfo)
 router.post('/products/:id/stock', updateProductStock)
 router.patch('/orders/:id/status', updateOrderStatus)
 router.delete('/products/:id', removeProduct)
-router.delete('/products/:id/restore', restoreProduct)
+router.patch('/products/:id/restore', restoreProduct)
 
 export default router;

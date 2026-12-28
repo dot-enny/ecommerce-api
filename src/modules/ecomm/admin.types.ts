@@ -13,12 +13,14 @@ export type UpdateProductInput = {
   price_cents?: number;
 };
 
-type OrderStatus = 'pending' | 'paid' | 'shipped' | 'cancelled' | 'delivered'
+export type OrderStatus = 'pending' | 'paid' | 'shipped' | 'cancelled' | 'delivered';
+export type AdminOrderStatus = 'shipped' | 'delivered';
 
-const ALLOWED_TRANSITIONS: Record<OrderStatus, OrderStatus[]> = {
-  pending: ['paid', 'cancelled'],
-  paid: ['shipped', 'cancelled'],
-  shipped: ['delivered'],
-  delivered: [],
-  cancelled: [],
+export const ADMIN_ORDER_TRANSITIONS: Record<AdminOrderStatus, readonly OrderStatus[]> = {
+  shipped: ['paid'],
+  delivered: ['shipped'],
 };
+
+export function isAdminOrderStatus(value: unknown): value is AdminOrderStatus {
+  return value === 'shipped' || value === 'delivered';
+}

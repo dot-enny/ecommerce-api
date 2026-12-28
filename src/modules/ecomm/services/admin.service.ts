@@ -1,5 +1,5 @@
 
-import type { CreateProductInput, UpdateProductInput } from '../admin.types.js';
+import { ADMIN_ORDER_TRANSITIONS, type AdminOrderStatus, type CreateProductInput, type OrderStatus, type UpdateProductInput } from '../admin.types.js';
 import * as adminRepo from '../repositories/admin.repository.js'
 import { generateSlug } from '../utils.js'
 
@@ -53,6 +53,20 @@ export class ProductNotFoundError extends Error {
   }
 }
 
+export class OrderNotFoundError extends Error {
+  constructor() {
+    super('Order not found.');
+    this.name = 'OrderNotFoundError';
+  }
+}
+
+export class InvalidOrderTransitionError extends Error {
+  constructor(currentStatus: OrderStatus, requestedStatus: AdminOrderStatus) {
+    super(`Cannot transition order from "${currentStatus}" to "${requestedStatus}".`);
+    this.name = 'InvalidOrderTransitionError';
+  }
+}
+
 export const updateProductService = async (product: UpdateProductInput, productId: number) => {
   let updatedProduct;
   try {
@@ -79,4 +93,40 @@ export const updateProductStockService = async (stockQuantity: number, productId
   }
 
   return updatedProduct;
+}
+
+export const updateOrderStatusService = async (orderStatus: AdminOrderStatus, orderId: number) => {
+  const result = await adminRepo.updateOrderStatus(
+    orderStatus,
+    orderId,
+    ADMIN_ORDER_TRANSITIONS[orderStatus]
+  );
+
+  if (result.kind === 'not_found') {
+    throw new OrderNotFoundError();
+  }
+  if (result.kind === 'invalid_transition') {
+    throw new InvalidOrderTransitionError(result.currentStatus, orderStatus);
+  }
+
+  return result.order;
+}
+
+export const removeProductService = async (adminId: number, productId: number) => {
+  const record = await adminRepo.removeProduct(adminId, productId);
+
+  if (!record) {
+    throw new ProductNotFoundError();
+  }
+
+  return record;
+}
+export const restoreProductService = async (adminId: number, productId: number) => {
+  const record = await adminRepo.restoreProduct(adminId, productId);
+
+  if (!record) {
+    throw new ProductNotFoundError();
+  }
+
+  return record;
 }
