@@ -124,4 +124,30 @@ describe("Cart endpoints", () => {
     expect(response.status).toBe(404);
     expect(response.body.error).toBe("Product not found.");
   });
+
+  it("returns live stock and image per line and reports available stock on EXCEEDS_STOCK", async () => {
+    fixture = await createEcommTestFixture();
+    const productId = await fixture.createProduct({
+      name: "Cart stock lamp",
+      stockQuantity: 3,
+      imageUrl: "https://images.example.test/lamp.webp",
+    });
+    const auth = { Authorization: `Bearer ${fixture.token}` };
+
+    const added = await request(app)
+      .post("/api/cart/items")
+      .set(auth)
+      .send({ product_id: productId, quantity: 2 });
+    expect(added.body.items[0]).toMatchObject({
+      stock_quantity: 3,
+      image_url: "https://images.example.test/lamp.webp",
+    });
+
+    const tooMany = await request(app)
+      .patch(`/api/cart/items/${added.body.items[0].cart_item_id}`)
+      .set(auth)
+      .send({ quantity: 5 });
+    expect(tooMany.status).toBe(409);
+    expect(tooMany.body).toMatchObject({ code: "EXCEEDS_STOCK", details: { available: 3 } });
+  });
 });

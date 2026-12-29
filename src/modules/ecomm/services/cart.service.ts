@@ -17,6 +17,8 @@ export const getCartService = async (userId: number) => {
             quantity: row.quantity,
             subtotal_cents: row.subtotal_cents,
             is_active: row.is_active,
+            stock_quantity: row.stock_quantity,
+            image_url: row.image_url,
         }));
 
     return {

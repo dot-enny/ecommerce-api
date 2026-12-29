@@ -1,5 +1,13 @@
 import { pool } from "../../../db.js";
 
+/** Thrown when a requested cart quantity is larger than live stock. */
+export class InsufficientStockError extends Error {
+  constructor(public readonly available: number) {
+    super("INSUFFICIENT_STOCK");
+    this.name = "InsufficientStockError";
+  }
+}
+
 export const ensureCartForUser = async (userId: number) => {
   const result = await pool.query(
     `
@@ -26,7 +34,9 @@ export const findCartItemsByUserId = async (userId: number) => {
         p.price_cents AS unit_price_cents,
         ci.quantity,
         p.price_cents * ci.quantity AS subtotal_cents,
-        COALESCE(p.deleted_at IS NULL, FALSE) AS is_active
+        COALESCE(p.deleted_at IS NULL, FALSE) AS is_active,
+        p.stock_quantity,
+        p.image_url
       FROM carts c
       LEFT JOIN cart_items ci ON ci.cart_id = c.id
       LEFT JOIN products p ON p.id = ci.product_id
@@ -92,7 +102,7 @@ export const addItemToCart = async (
     const nextQuantity = currentQuantity + quantity;
 
     if (nextQuantity > product.stock_quantity) {
-      throw new Error("INSUFFICIENT_STOCK");
+      throw new InsufficientStockError(product.stock_quantity);
     }
 
     await client.query(
@@ -145,7 +155,7 @@ export const updateCartItemQuantity = async (
     const item = itemResult.rows[0];
 
     if (quantity > item.stock_quantity) {
-      throw new Error("INSUFFICIENT_STOCK");
+      throw new InsufficientStockError(item.stock_quantity);
     }
 
     await client.query(
