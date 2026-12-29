@@ -334,6 +334,7 @@ export async function findOrderByIdAndUser(orderId: number, userId: number) {
               'quantity', oi.quantity,
               'unitPriceCents', oi.unit_price_cents
             )
+            ORDER BY oi.id
           ) FILTER (WHERE oi.id IS NOT NULL),
           '[]'
         ) AS items
@@ -356,9 +357,22 @@ export async function listOrdersByUser(userId: number, page: number, limit: numb
   );
   const result = await pool.query(
     `SELECT o.id, o.status, o.total_amount_cents, o.cancellation_reason,
-            o.created_at, COUNT(oi.id)::int AS item_count
+            o.created_at, COUNT(oi.id)::int AS item_count,
+            COALESCE(
+              json_agg(
+                json_build_object(
+                  'productId', oi.product_id,
+                  'name', COALESCE(oi.product_name, p.name),
+                  'quantity', oi.quantity,
+                  'unitPriceCents', oi.unit_price_cents
+                )
+                ORDER BY oi.id
+              ) FILTER (WHERE oi.id IS NOT NULL),
+              '[]'
+            ) AS items
      FROM orders o
      LEFT JOIN order_items oi ON oi.order_id = o.id
+     LEFT JOIN products p ON p.id = oi.product_id
      WHERE o.user_id = $1
      GROUP BY o.id
      ORDER BY o.created_at DESC, o.id DESC

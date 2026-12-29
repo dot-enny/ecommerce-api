@@ -215,6 +215,11 @@ describe("Checkout concurrency and idempotency", () => {
     expect(history.status).toBe(200);
     expect(history.body.orders).toHaveLength(1);
     expect(history.body.orders[0].id).toBe(checkout.body.orderId);
+    // The list carries each order's lines as sold, so a page needs no follow-up requests.
+    expect(history.body.orders[0].item_count).toBe(1);
+    expect(history.body.orders[0].items).toEqual([
+      { productId, name: "Original order item name", quantity: 1, unitPriceCents: 3200 },
+    ]);
   });
 
   it("rejects checkout when a cart contains a discontinued product", async () => {
