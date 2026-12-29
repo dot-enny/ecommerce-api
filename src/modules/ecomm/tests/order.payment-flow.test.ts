@@ -23,6 +23,8 @@ const mocks = vi.hoisted(() => ({
     markOrderAsPaid: vi.fn(),
     cancelOrderAndRestoreStock: vi.fn(),
     findOrderByIdAndUser: vi.fn(),
+    findExpiredPendingOrders: vi.fn(),
+    markOrderNeedsReconciliation: vi.fn(),
   },
 }));
 
@@ -54,6 +56,7 @@ describe("order payment lifecycle", () => {
     mocks.orders.attachPaymentIntent.mockResolvedValue(undefined);
     mocks.orders.cancelOrderAndRestoreStock.mockResolvedValue(true);
     mocks.orders.markOrderAsPaid.mockResolvedValue(true);
+    mocks.orders.findExpiredPendingOrders.mockResolvedValue([]);
   });
 
   it("cancels the Stripe intent before releasing reserved stock on checkout compensation", async () => {
@@ -68,7 +71,7 @@ describe("order payment lifecycle", () => {
       status: "canceled",
     });
 
-    await expect(processCheckout(7, "attempt-1")).rejects.toThrow("database write failed");
+    await expect(processCheckout(7, "attempt-1", testShippingAddress)).rejects.toThrow("database write failed");
 
     expect(mocks.stripe.paymentIntents.cancel).toHaveBeenCalledWith("pi_checkout");
     expect(mocks.orders.cancelOrderAndRestoreStock).toHaveBeenCalledWith(41, "pi_checkout");
@@ -82,7 +85,7 @@ describe("order payment lifecycle", () => {
   it("keeps stock reserved and blocks retries when Stripe creation has an unknown outcome", async () => {
     mocks.stripe.paymentIntents.create.mockRejectedValue(new Error("network timeout"));
 
-    await expect(processCheckout(7, "attempt-2")).rejects.toThrow("network timeout");
+    await expect(processCheckout(7, "attempt-2", testShippingAddress)).rejects.toThrow("network timeout");
 
     expect(mocks.orders.cancelOrderAndRestoreStock).not.toHaveBeenCalled();
     expect(mocks.redis.del).not.toHaveBeenCalled();
@@ -173,7 +176,108 @@ describe("order payment lifecycle", () => {
     expect(mocks.orders.cancelOrderAndRestoreStock).toHaveBeenCalledWith(41, "pi_canceled");
     expect(response.status).toHaveBeenCalledWith(200);
   });
+
+  it("expires old pending orders only after Stripe confirms cancellation", async () => {
+    mocks.orders.findExpiredPendingOrders.mockResolvedValue([
+      { id: 41, payment_intent_id: "pi_expired", total_amount_cents: 2500 },
+    ]);
+    mocks.stripe.paymentIntents.cancel.mockResolvedValue({
+      id: "pi_expired",
+      status: "canceled",
+    });
+
+    const { expirePendingOrders } = await import("../services/order.service.js");
+    await expect(expirePendingOrders()).resolves.toBe(1);
+    expect(mocks.orders.cancelOrderAndRestoreStock).toHaveBeenCalledWith(
+      41,
+      "pi_expired",
+      undefined,
+      "payment_timeout"
+    );
+  });
+
+  it("recovers an unknown Stripe create outcome with the persisted idempotency key before cancelling", async () => {
+    mocks.orders.findExpiredPendingOrders.mockResolvedValue([
+      {
+        id: 41,
+        user_id: 7,
+        payment_intent_id: null,
+        total_amount_cents: 2500,
+        stripe_idempotency_key: "persisted-stripe-key",
+        created_at: new Date(Date.now() - 31 * 60 * 1000),
+      },
+    ]);
+    mocks.stripe.paymentIntents.create.mockResolvedValue({
+      id: "pi_recovered",
+      status: "requires_payment_method",
+    });
+    mocks.stripe.paymentIntents.cancel.mockResolvedValue({
+      id: "pi_recovered",
+      status: "canceled",
+    });
+
+    const { expirePendingOrders } = await import("../services/order.service.js");
+    await expect(expirePendingOrders()).resolves.toBe(1);
+    expect(mocks.stripe.paymentIntents.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        amount: 2500,
+        currency: "usd",
+        metadata: { orderId: "41", userId: "7" },
+      }),
+      { idempotencyKey: "persisted-stripe-key" }
+    );
+    expect(mocks.orders.attachPaymentIntent).toHaveBeenCalledWith(41, "pi_recovered");
+    expect(mocks.orders.cancelOrderAndRestoreStock).toHaveBeenCalledWith(
+      41,
+      "pi_recovered",
+      undefined,
+      "payment_timeout"
+    );
+  });
+
+  it("marks a timed-out order paid instead of restoring stock when Stripe already succeeded", async () => {
+    mocks.orders.findExpiredPendingOrders.mockResolvedValue([
+      { id: 41, payment_intent_id: "pi_paid", total_amount_cents: 2500 },
+    ]);
+    mocks.stripe.paymentIntents.cancel.mockRejectedValue(new Error("already succeeded"));
+    mocks.stripe.paymentIntents.retrieve.mockResolvedValue({
+      id: "pi_paid",
+      status: "succeeded",
+      currency: "usd",
+      amount_received: 2500,
+    });
+
+    const { expirePendingOrders } = await import("../services/order.service.js");
+    await expect(expirePendingOrders()).resolves.toBe(0);
+    expect(mocks.orders.markOrderAsPaid).toHaveBeenCalledWith(41, "pi_paid", 2500);
+    expect(mocks.orders.cancelOrderAndRestoreStock).not.toHaveBeenCalled();
+  });
+
+  it("leaves stock reserved while an expired order's Stripe state is unresolved", async () => {
+    mocks.orders.findExpiredPendingOrders.mockResolvedValue([
+      { id: 41, payment_intent_id: "pi_unknown", total_amount_cents: 2500 },
+    ]);
+    mocks.stripe.paymentIntents.cancel.mockRejectedValue(new Error("temporary Stripe error"));
+    mocks.stripe.paymentIntents.retrieve.mockResolvedValue({
+      id: "pi_unknown",
+      status: "requires_payment_method",
+    });
+
+    const { expirePendingOrders } = await import("../services/order.service.js");
+    await expect(expirePendingOrders()).resolves.toBe(0);
+    expect(mocks.orders.cancelOrderAndRestoreStock).not.toHaveBeenCalled();
+    expect(mocks.orders.markOrderAsPaid).not.toHaveBeenCalled();
+  });
 });
+
+const testShippingAddress = {
+  recipient_name: "Test Buyer",
+  address_line_1: "1 Test Street",
+  city: "Test City",
+  region: "CA",
+  postal_code: "90001",
+  country: "US",
+};
 
 function createWebhookRequest(): Request {
   return {

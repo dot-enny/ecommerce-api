@@ -11,6 +11,14 @@ import { createEcommTestFixture } from "./test-helpers.js";
 
 describe("Order repository transactions", () => {
   let fixture: Awaited<ReturnType<typeof createEcommTestFixture>> | undefined;
+  const shippingAddress = {
+    recipient_name: "Test Buyer",
+    address_line_1: "1 Test Street",
+    city: "Test City",
+    region: "CA",
+    postal_code: "90001",
+    country: "US",
+  };
 
   beforeAll(async () => {
     await initDb();
@@ -38,13 +46,13 @@ describe("Order repository transactions", () => {
       [cartId, productId, 2]
     );
 
-    const order = await createPendingOrderFromCart(fixture.userId);
+    const order = await createPendingOrderFromCart(fixture.userId, shippingAddress, "test-stripe-key");
     const orderRows = await pool.query(
-      "SELECT status, total_amount_cents FROM orders WHERE id = $1",
+      "SELECT status, total_amount_cents, shipping_address FROM orders WHERE id = $1",
       [order.orderId]
     );
     const lineRows = await pool.query(
-      "SELECT product_id, quantity, unit_price_cents FROM order_items WHERE order_id = $1",
+      "SELECT product_id, quantity, unit_price_cents, product_name FROM order_items WHERE order_id = $1",
       [order.orderId]
     );
     const productRows = await pool.query(
@@ -60,11 +68,13 @@ describe("Order repository transactions", () => {
     expect(orderRows.rows[0]).toMatchObject({
       status: "pending",
       total_amount_cents: 39998,
+      shipping_address: shippingAddress,
     });
     expect(lineRows.rows[0]).toMatchObject({
       product_id: productId,
       quantity: 2,
       unit_price_cents: 19999,
+      product_name: "Order test monitor",
     });
     expect(productRows.rows[0].stock_quantity).toBe(5);
     expect(cartRows.rows).toHaveLength(0);
@@ -73,7 +83,7 @@ describe("Order repository transactions", () => {
   it("rolls back checkout when the cart is empty or stock is insufficient", async () => {
     fixture = await createEcommTestFixture();
 
-    await expect(createPendingOrderFromCart(fixture.userId)).rejects.toThrow(
+    await expect(createPendingOrderFromCart(fixture.userId, shippingAddress, "test-stripe-key")).rejects.toThrow(
       "Your cart is empty."
     );
 
@@ -84,7 +94,7 @@ describe("Order repository transactions", () => {
       [cartId, productId, 2]
     );
 
-    await expect(createPendingOrderFromCart(fixture.userId)).rejects.toThrow(
+    await expect(createPendingOrderFromCart(fixture.userId, shippingAddress, "test-stripe-key")).rejects.toThrow(
       "Insufficient stock"
     );
 
@@ -114,7 +124,7 @@ describe("Order repository transactions", () => {
       "INSERT INTO cart_items (cart_id, product_id, quantity) VALUES ($1, $2, 1)",
       [cartId, productId]
     );
-    const order = await createPendingOrderFromCart(fixture.userId);
+    const order = await createPendingOrderFromCart(fixture.userId, shippingAddress, "test-stripe-key");
     await attachPaymentIntent(order.orderId, "pi_expected");
 
     expect(await markOrderAsPaid(order.orderId, "pi_other", 2500)).toBe(false);
@@ -137,7 +147,7 @@ describe("Order repository transactions", () => {
         "INSERT INTO cart_items (cart_id, product_id, quantity) VALUES ($1, $2, 2)",
         [cartId, productId]
       );
-      const order = await createPendingOrderFromCart(fixture.userId);
+      const order = await createPendingOrderFromCart(fixture.userId, shippingAddress, "test-stripe-key");
       await attachPaymentIntent(order.orderId, "pi_cancel_expected");
 
       expect(await cancelOrderAndRestoreStock(order.orderId, "pi_wrong")).toBe(false);
@@ -157,6 +167,11 @@ describe("Order repository transactions", () => {
         [productId]
       );
       expect(productRows.rows[0].stock_quantity).toBe(5);
+      const cancelledOrder = await pool.query(
+        "SELECT cancellation_reason FROM orders WHERE id = $1",
+        [order.orderId]
+      );
+      expect(cancelledOrder.rows[0].cancellation_reason).toBe("stripe_cancelled");
     } finally {
       await otherUser.cleanup();
     }

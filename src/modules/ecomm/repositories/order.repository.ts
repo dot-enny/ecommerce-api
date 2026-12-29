@@ -1,4 +1,5 @@
 import { pool } from "../../../db"; 
+import type { OrderCancellationReason, ShippingAddress } from "../order.types.js";
 
 export class CheckoutError extends Error {
   constructor(
@@ -21,7 +22,9 @@ export interface PendingOrderResult {
  * snapshots unit prices into order_items, creates a 'pending' order, and clears the cart.
  */
 export async function createPendingOrderFromCart(
-  userId: number
+  userId: number,
+  shippingAddress: ShippingAddress,
+  stripeIdempotencyKey: string
 ): Promise<PendingOrderResult> {
   const client = await pool.connect();
 
@@ -77,11 +80,12 @@ export async function createPendingOrderFromCart(
     // Create the pending order record
     const orderResult = await client.query(
       `
-        INSERT INTO orders (user_id, status, total_amount_cents)
-        VALUES ($1, 'pending', $2)
+        INSERT INTO orders
+          (user_id, status, total_amount_cents, shipping_address, stripe_idempotency_key)
+        VALUES ($1, 'pending', $2, $3::jsonb, $4)
         RETURNING id
       `,
-      [userId, totalAmountCents]
+      [userId, totalAmountCents, JSON.stringify(shippingAddress), stripeIdempotencyKey]
     );
     const orderId: number = orderResult.rows[0].id;
 
@@ -89,14 +93,15 @@ export async function createPendingOrderFromCart(
     const productIds = items.map((i) => i.product_id);
     const quantities = items.map((i) => i.quantity);
     const unitPrices = items.map((i) => i.price_cents);
+    const productNames = items.map((i) => i.product_name);
 
     // Bulk insert immutable order_items price snapshots
     await client.query(
       `
-        INSERT INTO order_items (order_id, product_id, quantity, unit_price_cents)
-        SELECT $1, * FROM unnest($2::int[], $3::int[], $4::int[])
+        INSERT INTO order_items (order_id, product_id, quantity, unit_price_cents, product_name)
+        SELECT $1, * FROM unnest($2::int[], $3::int[], $4::int[], $5::text[])
       `,
-      [orderId, productIds, quantities, unitPrices]
+      [orderId, productIds, quantities, unitPrices, productNames]
     );
 
     // Bulk deduct stock quantities
@@ -137,6 +142,7 @@ export async function attachPaymentIntent(
       UPDATE orders
       SET payment_intent_id = $1
       WHERE id = $2
+        AND (payment_intent_id IS NULL OR payment_intent_id = $1)
     `,
     [paymentIntentId, orderId]
   );
@@ -154,7 +160,7 @@ export async function markOrderAsPaid(
   const result = await pool.query(
     `
       UPDATE orders
-      SET status = 'paid'
+      SET status = 'paid', reconciliation_required = FALSE
       WHERE id = $1
         AND payment_intent_id = $2
         AND total_amount_cents = $3
@@ -176,7 +182,8 @@ export async function markOrderAsPaid(
 export async function cancelOrderAndRestoreStock(
   orderId: number,
   paymentIntentId: string | null,
-  userId?: number
+  userId?: number,
+  reason: OrderCancellationReason = "stripe_cancelled"
 ): Promise<boolean> {
   const client = await pool.connect();
 
@@ -208,19 +215,30 @@ export async function cancelOrderAndRestoreStock(
     const updateResult = await client.query(
       `
         UPDATE orders
-        SET status = 'cancelled'
+        SET status = 'cancelled', cancellation_reason = $3,
+            reconciliation_required = FALSE
         WHERE id = $1
           AND payment_intent_id IS NOT DISTINCT FROM $2
           AND status = 'pending'
         RETURNING id
       `,
-      [orderId, paymentIntentId]
+      [orderId, paymentIntentId, reason]
     );
 
     if (updateResult.rowCount !== 1) {
       await client.query('ROLLBACK');
       return false;
     }
+
+    await client.query(
+      `SELECT p.id
+       FROM products p
+       JOIN order_items oi ON oi.product_id = p.id
+       WHERE oi.order_id = $1
+       ORDER BY p.id
+       FOR UPDATE OF p`,
+      [orderId]
+    );
 
     // Restore stock quantities atomically in deterministic product order
     await client.query(
@@ -254,12 +272,14 @@ export async function findOrderByIdAndUser(orderId: number, userId: number) {
         o.status,
         o.total_amount_cents,
         o.payment_intent_id,
+        o.shipping_address,
+        o.cancellation_reason,
         o.created_at,
         COALESCE(
           json_agg(
             json_build_object(
               'productId', oi.product_id,
-              'name', p.name,
+              'name', COALESCE(oi.product_name, p.name),
               'quantity', oi.quantity,
               'unitPriceCents', oi.unit_price_cents
             )
@@ -276,4 +296,54 @@ export async function findOrderByIdAndUser(orderId: number, userId: number) {
   );
 
   return result.rows[0] || null;
+}
+
+export async function listOrdersByUser(userId: number, page: number, limit: number) {
+  const count = await pool.query(
+    "SELECT COUNT(*)::int AS total FROM orders WHERE user_id = $1",
+    [userId]
+  );
+  const result = await pool.query(
+    `SELECT o.id, o.status, o.total_amount_cents, o.cancellation_reason,
+            o.created_at, COUNT(oi.id)::int AS item_count
+     FROM orders o
+     LEFT JOIN order_items oi ON oi.order_id = o.id
+     WHERE o.user_id = $1
+     GROUP BY o.id
+     ORDER BY o.created_at DESC, o.id DESC
+     LIMIT $2 OFFSET $3`,
+    [userId, limit, (page - 1) * limit]
+  );
+  return { rows: result.rows, total: count.rows[0].total as number };
+}
+
+export async function findExpiredPendingOrders(limit = 50) {
+  const result = await pool.query(
+    `SELECT id, user_id, payment_intent_id, total_amount_cents,
+            stripe_idempotency_key, created_at
+     FROM orders
+     WHERE status = 'pending'
+       AND created_at <= NOW() - INTERVAL '30 minutes'
+       AND reconciliation_required = FALSE
+     ORDER BY created_at, id
+     LIMIT $1`,
+    [limit]
+  );
+  return result.rows as {
+    id: number;
+    user_id: number;
+    payment_intent_id: string | null;
+    total_amount_cents: number;
+    stripe_idempotency_key: string | null;
+    created_at: Date;
+  }[];
+}
+
+export async function markOrderNeedsReconciliation(orderId: number) {
+  await pool.query(
+    `UPDATE orders
+     SET reconciliation_required = TRUE
+     WHERE id = $1 AND status = 'pending'`,
+    [orderId]
+  );
 }

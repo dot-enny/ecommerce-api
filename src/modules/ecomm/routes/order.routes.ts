@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { cancelOrder, checkout, getOrderById } from "../controllers/order.controller";
+import { cancelOrder, checkout, getOrderById, getOrderHistory } from "../controllers/order.controller";
 import { requireAuth } from "../../auth/auth.middleware";
 
 const router = Router()
@@ -7,6 +7,7 @@ const router = Router()
 router.use(requireAuth);
 
 router.post('/checkout', checkout)
+router.get('/', getOrderHistory)
 router.get('/:orderId', getOrderById)
 router.post('/:orderId/cancel', cancelOrder)
 

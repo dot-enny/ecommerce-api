@@ -1,8 +1,10 @@
 import Stripe from 'stripe';
+import { randomUUID } from "node:crypto";
 import { stripe } from '../../../lib/stripe';
 import { redis } from '../../../redis';
 import { CheckoutError } from '../repositories/order.repository';
 import * as ordersRepo from '../repositories/order.repository.js';
+import type { ShippingAddress } from '../order.types.js';
 
 
 export interface CheckoutResponse {
@@ -40,7 +42,8 @@ async function cancelOrRetrievePaymentIntent(
  */
 export async function processCheckout(
   userId: number,
-  idempotencyKey: string
+  idempotencyKey: string,
+  shippingAddress: ShippingAddress
 ): Promise<CheckoutResponse> {
   const redisKey = `idempotency:checkout:${userId}:${idempotencyKey}`;
 
@@ -83,10 +86,15 @@ export async function processCheckout(
   let orderId: number | null = null;
   let paymentIntent: Stripe.PaymentIntent | null = null;
   let recoveryRequired = false;
+  const stripeIdempotencyKey = randomUUID();
 
   try {
     // 2. Run PostgreSQL ACID transaction (locks stock, deducts qty, creates pending order)
-    const pendingOrder = await ordersRepo.createPendingOrderFromCart(userId);
+    const pendingOrder = await ordersRepo.createPendingOrderFromCart(
+      userId,
+      shippingAddress,
+      stripeIdempotencyKey
+    );
     orderId = pendingOrder.orderId;
 
     // 3. Create Stripe PaymentIntent (forwarding idempotency key to Stripe as well)
@@ -104,7 +112,7 @@ export async function processCheckout(
         },
       },
       {
-        idempotencyKey: `checkout_${userId}_${idempotencyKey}`,
+        idempotencyKey: stripeIdempotencyKey,
       }
     );
 
@@ -238,8 +246,10 @@ export async function cancelPendingOrder(orderId: number, userId: number) {
   const cancelled = await ordersRepo.cancelOrderAndRestoreStock(
     orderId,
     paymentIntent.id,
-    userId
+    userId,
+    "customer_request"
   );
+  let cancellationReason = "customer_request";
 
   if (!cancelled) {
     const latestOrder = await ordersRepo.findOrderByIdAndUser(orderId, userId);
@@ -249,7 +259,83 @@ export async function cancelPendingOrder(orderId: number, userId: number) {
     ) {
       throw new CheckoutError('Order state changed; refresh and try again.', 409);
     }
+    cancellationReason = latestOrder.cancellation_reason ?? cancellationReason;
   }
 
-  return { orderId, status: 'cancelled' };
+  return {
+    orderId,
+    status: 'cancelled',
+    cancellation_reason: cancellationReason,
+  };
+}
+
+export async function getUserOrders(userId: number, page: number, limit: number) {
+  const result = await ordersRepo.listOrdersByUser(userId, page, limit);
+  return {
+    orders: result.rows,
+    pagination: {
+      page,
+      limit,
+      total: result.total,
+      total_pages: Math.ceil(result.total / limit),
+    },
+  };
+}
+
+export async function expirePendingOrders() {
+  const candidates = await ordersRepo.findExpiredPendingOrders();
+  let expiredCount = 0;
+
+  for (const order of candidates) {
+    try {
+      let intent: Stripe.PaymentIntent;
+      if (order.payment_intent_id) {
+        intent = await cancelOrRetrievePaymentIntent(order.payment_intent_id);
+      } else {
+        if (!order.stripe_idempotency_key || Date.now() - new Date(order.created_at).getTime() >= 23 * 60 * 60 * 1000) {
+          console.error(`[CRITICAL] Expired order #${order.id} has no recoverable Stripe idempotency key; manual reconciliation is required.`);
+          await ordersRepo.markOrderNeedsReconciliation(order.id);
+          continue;
+        }
+        intent = await stripe.paymentIntents.create(
+          {
+            amount: order.total_amount_cents,
+            currency: "usd",
+            metadata: {
+              orderId: String(order.id),
+              userId: String(order.user_id),
+            },
+            automatic_payment_methods: {
+              enabled: true,
+              allow_redirects: "never",
+            },
+          },
+          { idempotencyKey: order.stripe_idempotency_key }
+        );
+        await ordersRepo.attachPaymentIntent(order.id, intent.id);
+        intent = await cancelOrRetrievePaymentIntent(intent.id);
+      }
+      if (intent.status === "canceled") {
+        const cancelled = await ordersRepo.cancelOrderAndRestoreStock(
+          order.id,
+          intent.id,
+          undefined,
+          "payment_timeout"
+        );
+        if (cancelled) expiredCount += 1;
+      } else if (intent.status === "succeeded") {
+        if (intent.currency !== "usd" || intent.amount_received !== order.total_amount_cents) {
+          console.error(`[CRITICAL] Payment amount mismatch while expiring order #${order.id}.`);
+          continue;
+        }
+        await ordersRepo.markOrderAsPaid(order.id, intent.id, intent.amount_received);
+      } else {
+        console.warn(`[ORDER EXPIRY] PaymentIntent for order #${order.id} is still ${intent.status}; will retry.`);
+      }
+    } catch (error) {
+      console.error(`[ORDER EXPIRY] Could not reconcile order #${order.id}; will retry.`, error);
+    }
+  }
+
+  return expiredCount;
 }

@@ -1,19 +1,56 @@
 import { Request, Response } from 'express';
 import * as ordersService from '../services/order.service';
 import { CheckoutError } from '../repositories/order.repository.js';
+import type { ShippingAddress } from '../order.types.js';
+import { isPositiveInteger } from '../utils.js';
+
+function parseShippingAddress(value: unknown): ShippingAddress | null {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
+  const address = value as Record<string, unknown>;
+  const required = ["recipient_name", "address_line_1", "city", "region", "postal_code"];
+  if (required.some((key) => typeof address[key] !== "string" || !address[key].trim())) return null;
+  if (typeof address.country !== "string" || !/^[A-Za-z]{2}$/.test(address.country)) return null;
+  if (address.address_line_2 !== undefined && address.address_line_2 !== null && typeof address.address_line_2 !== "string") return null;
+  if (address.phone !== undefined && address.phone !== null && typeof address.phone !== "string") return null;
+
+  const normalized: ShippingAddress = {
+    recipient_name: (address.recipient_name as string).trim(),
+    address_line_1: (address.address_line_1 as string).trim(),
+    city: (address.city as string).trim(),
+    region: (address.region as string).trim(),
+    postal_code: (address.postal_code as string).trim(),
+    country: address.country.toUpperCase(),
+  };
+  if (typeof address.address_line_2 === "string") normalized.address_line_2 = address.address_line_2.trim() || null;
+  if (typeof address.phone === "string") normalized.phone = address.phone.trim() || null;
+  if (Object.values(normalized).some((entry) => typeof entry === "string" && entry.length > 200)) return null;
+  return normalized;
+}
+
+function parsePagination(req: Request) {
+  const page = req.query.page === undefined ? 1 : Number(req.query.page);
+  const limit = req.query.limit === undefined ? 20 : Number(req.query.limit);
+  return isPositiveInteger(page) && isPositiveInteger(limit) && limit <= 50 ? { page, limit } : null;
+}
 
 export async function checkout(req: Request, res: Response) {
   const userId = req.user!.userId;
   const idempotencyKey = req.header('Idempotency-Key')?.trim();
+  const shippingAddress = parseShippingAddress(req.body?.shipping_address);
 
   if (!idempotencyKey) {
     return res.status(400).json({
       error: 'Idempotency-Key header is required for checkout.',
     });
   }
+  if (!shippingAddress) {
+    return res.status(400).json({
+      error: 'shipping_address must include recipient_name, address_line_1, city, region, postal_code, and a two-letter country code.',
+    });
+  }
 
   try {
-    const result = await ordersService.processCheckout(userId, idempotencyKey);
+    const result = await ordersService.processCheckout(userId, idempotencyKey, shippingAddress);
     return res.status(201).json(result);
   } catch (error) {
     if (error instanceof CheckoutError) {
@@ -21,6 +58,20 @@ export async function checkout(req: Request, res: Response) {
     }
     console.error('Unexpected checkout error:', error);
     return res.status(500).json({ error: 'Internal server error during checkout.' });
+  }
+}
+
+export async function getOrderHistory(req: Request, res: Response) {
+  const pagination = parsePagination(req);
+  if (!pagination) {
+    return res.status(400).json({ error: "page and limit must be positive integers; limit cannot exceed 50." });
+  }
+  try {
+    const result = await ordersService.getUserOrders(req.user!.userId, pagination.page, pagination.limit);
+    return res.status(200).json(result);
+  } catch (error) {
+    console.error("Error fetching order history:", error);
+    return res.status(500).json({ error: "Internal server error." });
   }
 }
 

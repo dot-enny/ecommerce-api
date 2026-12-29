@@ -46,6 +46,14 @@ import { createEcommTestFixture } from "./test-helpers.js";
 
 describe("Checkout concurrency and idempotency", () => {
   const fixtures: Awaited<ReturnType<typeof createEcommTestFixture>>[] = [];
+  const shippingAddress = {
+    recipient_name: "Test Buyer",
+    address_line_1: "1 Test Street",
+    city: "Test City",
+    region: "CA",
+    postal_code: "90001",
+    country: "US",
+  };
 
   beforeAll(async () => {
     await initDb();
@@ -99,7 +107,7 @@ describe("Checkout concurrency and idempotency", () => {
           .post("/api/orders/checkout")
           .set("Authorization", `Bearer ${buyer.token}`)
           .set("Idempotency-Key", randomUUID())
-          .send()
+          .send({ shipping_address: shippingAddress })
       )
     );
 
@@ -128,6 +136,7 @@ describe("Checkout concurrency and idempotency", () => {
       priceCents: 15000,
       stockQuantity: 3,
     });
+
     const cartResult = await pool.query(
       "INSERT INTO carts (user_id) VALUES ($1) RETURNING id",
       [fixture.userId]
@@ -143,7 +152,7 @@ describe("Checkout concurrency and idempotency", () => {
         .post("/api/orders/checkout")
         .set("Authorization", `Bearer ${fixture.token}`)
         .set("Idempotency-Key", idempotencyKey)
-        .send();
+        .send({ shipping_address: shippingAddress });
 
     const first = await sendCheckout();
     const replay = await sendCheckout();
@@ -164,6 +173,48 @@ describe("Checkout concurrency and idempotency", () => {
       [fixture.userId]
     );
     expect(ordersResult.rows).toHaveLength(1);
+  });
+
+  it("exposes order history and keeps purchased names and shipping details as snapshots", async () => {
+    const fixture = await createEcommTestFixture();
+    fixtures.push(fixture);
+    const productId = await fixture.createProduct({
+      name: "Original order item name",
+      priceCents: 3200,
+      stockQuantity: 2,
+    });
+    const cartResult = await pool.query(
+      "INSERT INTO carts (user_id) VALUES ($1) RETURNING id",
+      [fixture.userId]
+    );
+    await pool.query(
+      "INSERT INTO cart_items (cart_id, product_id, quantity) VALUES ($1, $2, 1)",
+      [cartResult.rows[0].id, productId]
+    );
+
+    const checkout = await request(app)
+      .post("/api/orders/checkout")
+      .set("Authorization", `Bearer ${fixture.token}`)
+      .set("Idempotency-Key", randomUUID())
+      .send({ shipping_address: shippingAddress });
+    expect(checkout.status).toBe(201);
+
+    await pool.query("UPDATE products SET name = 'Current catalog name' WHERE id = $1", [productId]);
+    const detail = await request(app)
+      .get(`/api/orders/${checkout.body.orderId}`)
+      .set("Authorization", `Bearer ${fixture.token}`);
+    expect(detail.status).toBe(200);
+    expect(detail.body).toMatchObject({
+      shipping_address: shippingAddress,
+      items: [{ name: "Original order item name", unitPriceCents: 3200 }],
+    });
+
+    const history = await request(app)
+      .get("/api/orders")
+      .set("Authorization", `Bearer ${fixture.token}`);
+    expect(history.status).toBe(200);
+    expect(history.body.orders).toHaveLength(1);
+    expect(history.body.orders[0].id).toBe(checkout.body.orderId);
   });
 
   it("rejects checkout when a cart contains a discontinued product", async () => {
@@ -196,7 +247,7 @@ describe("Checkout concurrency and idempotency", () => {
       .post("/api/orders/checkout")
       .set("Authorization", `Bearer ${fixture.token}`)
       .set("Idempotency-Key", randomUUID())
-      .send();
+      .send({ shipping_address: shippingAddress });
 
     expect(checkout.status).toBe(409);
     expect(checkout.body.error).toContain("no longer available");
@@ -207,5 +258,20 @@ describe("Checkout concurrency and idempotency", () => {
       [cartResult.rows[0].id, productId]
     );
     expect(cartItem.rows).toHaveLength(1);
+  });
+
+  it("requires a valid shipping address before reserving inventory or contacting Stripe", async () => {
+    const fixture = await createEcommTestFixture();
+    fixtures.push(fixture);
+    const response = await request(app)
+      .post("/api/orders/checkout")
+      .set("Authorization", `Bearer ${fixture.token}`)
+      .set("Idempotency-Key", randomUUID())
+      .send({ shipping_address: { country: "USA" } });
+
+    expect(response.status).toBe(400);
+    expect(mocks.stripe.paymentIntents.create).not.toHaveBeenCalled();
+    const orders = await pool.query("SELECT id FROM orders WHERE user_id = $1", [fixture.userId]);
+    expect(orders.rows).toHaveLength(0);
   });
 });
