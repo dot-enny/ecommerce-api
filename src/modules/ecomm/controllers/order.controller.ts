@@ -3,6 +3,7 @@ import * as ordersService from '../services/order.service';
 import { CheckoutError } from '../repositories/order.repository.js';
 import type { ShippingAddress } from '../order.types.js';
 import { isPositiveInteger } from '../utils.js';
+import { sendError, sendInternalError } from '../../../lib/http-error.js';
 
 function parseShippingAddress(value: unknown): ShippingAddress | null {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
@@ -39,14 +40,10 @@ export async function checkout(req: Request, res: Response) {
   const shippingAddress = parseShippingAddress(req.body?.shipping_address);
 
   if (!idempotencyKey) {
-    return res.status(400).json({
-      error: 'Idempotency-Key header is required for checkout.',
-    });
+    return sendError(res, 400, 'IDEMPOTENCY_KEY_REQUIRED', 'Idempotency-Key header is required for checkout.');
   }
   if (!shippingAddress) {
-    return res.status(400).json({
-      error: 'shipping_address must include recipient_name, address_line_1, city, region, postal_code, and a two-letter country code.',
-    });
+    return sendError(res, 400, 'VALIDATION_FAILED', 'shipping_address must include recipient_name, address_line_1, city, region, postal_code, and a two-letter country code.');
   }
 
   try {
@@ -54,24 +51,24 @@ export async function checkout(req: Request, res: Response) {
     return res.status(201).json(result);
   } catch (error) {
     if (error instanceof CheckoutError) {
-      return res.status(error.statusCode).json({ error: error.message });
+      return sendError(res, error.statusCode, error.code, error.message, error.details);
     }
     console.error('Unexpected checkout error:', error);
-    return res.status(500).json({ error: 'Internal server error during checkout.' });
+    return sendInternalError(res, 'Internal server error during checkout.');
   }
 }
 
 export async function getOrderHistory(req: Request, res: Response) {
   const pagination = parsePagination(req);
   if (!pagination) {
-    return res.status(400).json({ error: "page and limit must be positive integers; limit cannot exceed 50." });
+    return sendError(res, 400, "VALIDATION_FAILED", "page and limit must be positive integers; limit cannot exceed 50.");
   }
   try {
     const result = await ordersService.getUserOrders(req.user!.userId, pagination.page, pagination.limit);
     return res.status(200).json(result);
   } catch (error) {
     console.error("Error fetching order history:", error);
-    return res.status(500).json({ error: "Internal server error." });
+    return sendInternalError(res);
   }
 }
 
@@ -80,7 +77,7 @@ export async function getOrderById(req: Request, res: Response) {
   const orderId = Number(req.params.orderId);
 
   if (!Number.isInteger(orderId) || orderId <= 0) {
-    return res.status(400).json({ error: 'Invalid order ID.' });
+    return sendError(res, 400, 'VALIDATION_FAILED', 'Invalid order ID.');
   }
 
   try {
@@ -88,10 +85,10 @@ export async function getOrderById(req: Request, res: Response) {
     return res.status(200).json(order);
   } catch (error) {
     if (error instanceof CheckoutError) {
-      return res.status(error.statusCode).json({ error: error.message });
+      return sendError(res, error.statusCode, error.code, error.message, error.details);
     }
     console.error('Error fetching order:', error);
-    return res.status(500).json({ error: 'Internal server error.' });
+    return sendInternalError(res);
   }
 }
 
@@ -100,7 +97,7 @@ export async function cancelOrder(req: Request, res: Response) {
   const orderId = Number(req.params.orderId);
 
   if (!Number.isInteger(orderId) || orderId <= 0) {
-    return res.status(400).json({ error: 'Invalid order ID.' });
+    return sendError(res, 400, 'VALIDATION_FAILED', 'Invalid order ID.');
   }
 
   try {
@@ -108,9 +105,9 @@ export async function cancelOrder(req: Request, res: Response) {
     return res.status(200).json(result);
   } catch (error) {
     if (error instanceof CheckoutError) {
-      return res.status(error.statusCode).json({ error: error.message });
+      return sendError(res, error.statusCode, error.code, error.message, error.details);
     }
     console.error('Error cancelling order:', error);
-    return res.status(500).json({ error: 'Internal server error.' });
+    return sendInternalError(res);
   }
 }

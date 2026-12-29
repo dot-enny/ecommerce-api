@@ -65,7 +65,8 @@ export async function processCheckout(
       if (existing.status === 'IN_PROGRESS') {
         throw new CheckoutError(
           'A checkout request with this Idempotency-Key is currently processing.',
-          409
+          409,
+          'REQUEST_IN_PROGRESS'
         );
       }
 
@@ -77,7 +78,8 @@ export async function processCheckout(
       if (existing.status === 'RECOVERY_REQUIRED') {
         throw new CheckoutError(
           'Checkout is being reconciled. Do not retry with a new key yet.',
-          409
+          409,
+          'RECOVERY_REQUIRED'
         );
       }
     }

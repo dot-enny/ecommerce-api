@@ -1,3 +1,4 @@
+import { sendError, sendInternalError } from "../../../lib/http-error.js";
 import type { Request, Response } from "express";
 import * as catalogRepo from "../repositories/catalog.repository.js";
 import { isPositiveInteger } from "../utils.js";
@@ -21,29 +22,29 @@ export async function getCategories(_req: Request, res: Response) {
     return res.status(200).json({ categories: await catalogRepo.listCategories() });
   } catch (error) {
     console.error("Error listing categories:", error);
-    return res.status(500).json({ error: "Internal server error." });
+    return sendInternalError(res);
   }
 }
 
 export async function getProducts(req: Request, res: Response) {
   const pagination = getPagination(req.query);
   if (!pagination) {
-    return res.status(400).json({ error: "page and limit must be positive integers; limit cannot exceed 50." });
+    return sendError(res, 400, "VALIDATION_FAILED", "page and limit must be positive integers; limit cannot exceed 50.");
   }
 
   const categoryId = req.query.category_id === undefined ? undefined : Number(req.query.category_id);
   if (categoryId !== undefined && !isPositiveInteger(categoryId)) {
-    return res.status(400).json({ error: "category_id must be a positive integer." });
+    return sendError(res, 400, "VALIDATION_FAILED", "category_id must be a positive integer.");
   }
 
   const search = typeof req.query.q === "string" ? req.query.q.trim() : undefined;
   if (req.query.q !== undefined && search === undefined) {
-    return res.status(400).json({ error: "q must be a string." });
+    return sendError(res, 400, "VALIDATION_FAILED", "q must be a string.");
   }
 
   const sort = req.query.sort ?? "newest";
   if (sort !== "newest" && sort !== "price_asc" && sort !== "price_desc") {
-    return res.status(400).json({ error: "sort must be newest, price_asc, or price_desc." });
+    return sendError(res, 400, "VALIDATION_FAILED", "sort must be newest, price_asc, or price_desc.");
   }
 
   try {
@@ -63,22 +64,22 @@ export async function getProducts(req: Request, res: Response) {
     });
   } catch (error) {
     console.error("Error listing products:", error);
-    return res.status(500).json({ error: "Internal server error." });
+    return sendInternalError(res);
   }
 }
 
 export async function getProduct(req: Request, res: Response) {
   const productId = Number(req.params.productId);
   if (!isPositiveInteger(productId)) {
-    return res.status(400).json({ error: "Product ID must be a positive integer." });
+    return sendError(res, 400, "VALIDATION_FAILED", "Product ID must be a positive integer.");
   }
 
   try {
     const product = await catalogRepo.findProductById(productId);
-    if (!product) return res.status(404).json({ error: "Product not found." });
+    if (!product) return sendError(res, 404, "NOT_FOUND", "Product not found.");
     return res.status(200).json({ product });
   } catch (error) {
     console.error("Error fetching product:", error);
-    return res.status(500).json({ error: "Internal server error." });
+    return sendInternalError(res);
   }
 }

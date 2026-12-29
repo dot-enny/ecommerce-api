@@ -1,13 +1,27 @@
 import { pool } from "../../../db"; 
 import type { OrderCancellationReason, ShippingAddress } from "../order.types.js";
+import type { ErrorCode } from "../../../lib/http-error.js";
+
+const DEFAULT_CODES: Record<number, ErrorCode> = {
+  400: "VALIDATION_FAILED",
+  403: "FORBIDDEN",
+  404: "NOT_FOUND",
+  409: "INVALID_TRANSITION",
+  502: "PAYMENT_UNAVAILABLE",
+};
 
 export class CheckoutError extends Error {
+  public readonly code: ErrorCode;
+
   constructor(
     public message: string,
-    public statusCode: number = 400
+    public statusCode: number = 400,
+    code?: ErrorCode,
+    public readonly details?: Record<string, unknown>
   ) {
     super(message);
     this.name = 'CheckoutError';
+    this.code = code ?? DEFAULT_CODES[statusCode] ?? "INTERNAL";
   }
 }
 
@@ -53,7 +67,7 @@ export async function createPendingOrderFromCart(
     const { rows: items } = await client.query(cartQuery, [userId]);
 
     if (items.length === 0) {
-      throw new CheckoutError('Your cart is empty.', 400);
+      throw new CheckoutError('Your cart is empty.', 400, 'CART_EMPTY');
     }
 
     // Validate stock and product availability before mutating anything
@@ -63,14 +77,16 @@ export async function createPendingOrderFromCart(
       if (!item.is_active) {
         throw new CheckoutError(
           `Product "${item.product_name}" is no longer available.`,
-          409
+          409,
+          'PRODUCT_UNAVAILABLE'
         );
       }
 
       if (item.stock_quantity < item.quantity) {
         throw new CheckoutError(
           `Insufficient stock for "${item.product_name}". Requested: ${item.quantity}, Available: ${item.stock_quantity}.`,
-          409
+          409,
+          'EXCEEDS_STOCK'
         );
       }
 
