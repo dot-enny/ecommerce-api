@@ -13,7 +13,8 @@
     "db:down": "docker compose down",
     "db:test:up": "docker compose --profile test up -d --wait postgres-test",
     "db:test:down": "docker compose --profile test stop postgres-test",
-    "seed": "tsx src/seed.ts"
+    "seed": "tsx src/seed.ts",
+    "seed:journal": "tsx src/seed-journal.ts"
   },
   "keywords": [],
   "author": "",

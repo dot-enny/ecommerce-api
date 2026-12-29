@@ -1,0 +1,662 @@
+{
+ "v": 3,
+ "seq": {
+  "order": 10419,
+  "audit": 2072,
+  "product": 500,
+  "category": 4
+ },
+ "users": {
+  "usr_501": {
+   "name": "Sade Martins",
+   "email": "sade.martins@example.com",
+   "line1": "14 Alder Court",
+   "line2": "Flat 3",
+   "city": "Portland",
+   "region": "OR",
+   "postal_code": "97209",
+   "country": "United States"
+  },
+  "usr_502": {
+   "name": "Jonas Eklund",
+   "email": "jonas.eklund@example.com",
+   "line1": "220 Harbour Street",
+   "line2": "",
+   "city": "Seattle",
+   "region": "WA",
+   "postal_code": "98101",
+   "country": "United States"
+  },
+  "usr_503": {
+   "name": "Renee Castellano",
+   "email": "renee.c@example.com",
+   "line1": "9 Maple Row",
+   "line2": "",
+   "city": "Hudson",
+   "region": "NY",
+   "postal_code": "12534",
+   "country": "United States"
+  },
+  "usr_504": {
+   "name": "Daniel Osei",
+   "email": "daniel.osei@example.com",
+   "line1": "61 Quarry Road",
+   "line2": "Unit 12",
+   "city": "Austin",
+   "region": "TX",
+   "postal_code": "78704",
+   "country": "United States"
+  },
+  "usr_505": {
+   "name": "Mei Hart",
+   "email": "mei.hart@example.com",
+   "line1": "480 Linden Avenue",
+   "line2": "",
+   "city": "Chicago",
+   "region": "IL",
+   "postal_code": "60614",
+   "country": "United States"
+  }
+ },
+ "categories": [
+  {
+   "id": "cat_1",
+   "name": "Kitchen",
+   "slug": "kitchen"
+  },
+  {
+   "id": "cat_2",
+   "name": "Tableware",
+   "slug": "tableware"
+  },
+  {
+   "id": "cat_3",
+   "name": "Lighting",
+   "slug": "lighting"
+  },
+  {
+   "id": "cat_4",
+   "name": "Desk & Shelf",
+   "slug": "desk-and-shelf"
+  }
+ ],
+ "products": [
+  {
+   "id": "prd_101",
+   "category_id": "cat_1",
+   "name": "Hob Kettle",
+   "description": "Enamelled steel with a beech grip that stays cool. The short spout pours in a clean line and stops when you do. Holds 1.8 litres and works on gas, electric and induction.",
+   "price_cents": 8900,
+   "stock_quantity": 14,
+   "image": "kettle",
+   "archived_at": null
+  },
+  {
+   "id": "prd_201",
+   "category_id": "cat_2",
+   "name": "Speckled Mug",
+   "description": "Thrown stoneware with a raw clay foot and a handle wide enough for three fingers. Holds 350 ml. Safe in the dishwasher and microwave.",
+   "price_cents": 1800,
+   "stock_quantity": 48,
+   "image": "mug",
+   "archived_at": null
+  },
+  {
+   "id": "prd_301",
+   "category_id": "cat_3",
+   "name": "Mushroom Table Lamp",
+   "description": "A spun steel dome that throws light down and keeps the bulb out of sight. Dimmer on the cord. Stands 34 cm tall.",
+   "price_cents": 12900,
+   "stock_quantity": 5,
+   "image": "mushroom",
+   "archived_at": null
+  },
+  {
+   "id": "prd_401",
+   "category_id": "cat_4",
+   "name": "Ring Vase",
+   "description": "Matte stoneware ring with a narrow neck, made for a few dried stems rather than a full bunch. Watertight and 27 cm tall.",
+   "price_cents": 4800,
+   "stock_quantity": 17,
+   "image": "vase",
+   "archived_at": null
+  },
+  {
+   "id": "prd_105",
+   "category_id": "cat_1",
+   "name": "Pour-Over Coffee Set",
+   "description": "Ceramic dripper and a heatproof glass server with a wooden collar. Brews up to four cups and takes standard size 02 filters.",
+   "price_cents": 6400,
+   "stock_quantity": 3,
+   "image": "pourover",
+   "archived_at": null
+  },
+  {
+   "id": "prd_202",
+   "category_id": "cat_2",
+   "name": "Nesting Bowls, Set of 3",
+   "description": "Three glazed bowls that stack into the space of one. The largest is right for salad, the smallest for salt, nuts or an egg.",
+   "price_cents": 5200,
+   "stock_quantity": 11,
+   "image": "bowls",
+   "archived_at": null
+  },
+  {
+   "id": "prd_303",
+   "category_id": "cat_3",
+   "name": "Jointed Desk Lamp",
+   "description": "Two arms, three brass joints and a shade that stays where you put it. Reaches 48 cm from a weighted base.",
+   "price_cents": 9800,
+   "stock_quantity": 1,
+   "image": "desklamp",
+   "archived_at": null
+  },
+  {
+   "id": "prd_102",
+   "category_id": "cat_1",
+   "name": "Cast Iron Casserole",
+   "description": "Enamelled cast iron, 24 cm across, with a heavy lid that keeps steam in. Goes from hob to oven to table.",
+   "price_cents": 14800,
+   "stock_quantity": 6,
+   "image": "casserole",
+   "archived_at": null
+  },
+  {
+   "id": "prd_402",
+   "category_id": "cat_4",
+   "name": "Desk Clock",
+   "description": "A silent sweep movement in a painted steel case. Clear numerals you can read from across the room. One AA battery.",
+   "price_cents": 5900,
+   "stock_quantity": 12,
+   "image": "clock",
+   "archived_at": null
+  },
+  {
+   "id": "prd_204",
+   "category_id": "cat_2",
+   "name": "Ribbed Carafe and Glass",
+   "description": "Pressed glass carafe with a cork stopper and a matching tumbler. Holds 900 ml, which is a night beside the bed.",
+   "price_cents": 3900,
+   "stock_quantity": 2,
+   "image": "carafe",
+   "archived_at": null
+  },
+  {
+   "id": "prd_104",
+   "category_id": "cat_1",
+   "name": "Serving Boards, Set of 2",
+   "description": "One walnut and one maple board, oiled and ready to use. Each has a hole for hanging. Wash by hand.",
+   "price_cents": 5600,
+   "stock_quantity": 0,
+   "image": "board",
+   "archived_at": null
+  },
+  {
+   "id": "prd_302",
+   "category_id": "cat_3",
+   "name": "Enamel Pendant",
+   "description": "A wide, shallow shade for hanging low over a table. Cream enamel inside and out, with a 2 m cloth cord.",
+   "price_cents": 11500,
+   "stock_quantity": 8,
+   "image": "pendant",
+   "archived_at": null
+  },
+  {
+   "id": "prd_203",
+   "category_id": "cat_2",
+   "name": "Dinner Plates, Set of 4",
+   "description": "Four 26 cm plates in three glazes. The shallow rim holds sauce and the foot is ground flat so they stack without wobbling.",
+   "price_cents": 7200,
+   "stock_quantity": 9,
+   "image": "plates",
+   "archived_at": null
+  },
+  {
+   "id": "prd_103",
+   "category_id": "cat_1",
+   "name": "Turned Pepper Mill",
+   "description": "Solid beech with a ceramic burr, adjustable from coarse to fine at the top nut. 22 cm tall.",
+   "price_cents": 4200,
+   "stock_quantity": 23,
+   "image": "mill",
+   "archived_at": null
+  },
+  {
+   "id": "prd_403",
+   "category_id": "cat_4",
+   "name": "Marble Bookends",
+   "description": "A pair of quarter arches cut from one block, so the veining meets. Each weighs 1.6 kg and has a felt base.",
+   "price_cents": 8800,
+   "stock_quantity": 7,
+   "image": "bookends",
+   "archived_at": null
+  },
+  {
+   "id": "prd_404",
+   "category_id": "cat_4",
+   "name": "Step Candle Holder",
+   "description": "Three stepped tiers in terracotta-red ceramic. Fits a standard 22 mm dinner candle.",
+   "price_cents": 2600,
+   "stock_quantity": 19,
+   "image": "candle",
+   "archived_at": 1798190755438
+  }
+ ],
+ "carts": {
+  "usr_501": [
+   {
+    "product_id": "prd_201",
+    "quantity": 2,
+    "seen_price_cents": 1800
+   }
+  ]
+ },
+ "orders": [
+  {
+   "id": "ORD-10419",
+   "user_id": "usr_504",
+   "status": "paid",
+   "created_at": 1798534255438,
+   "payment_method": "card",
+   "total_amount_cents": 10700,
+   "shipping_address": {
+    "name": "Daniel Osei",
+    "email": "daniel.osei@example.com",
+    "line1": "61 Quarry Road",
+    "line2": "Unit 12",
+    "city": "Austin",
+    "region": "TX",
+    "postal_code": "78704",
+    "country": "United States"
+   },
+   "items": [
+    {
+     "product_id": "prd_401",
+     "product_name": "Ring Vase",
+     "image": "vase",
+     "quantity": 1,
+     "unit_price_cents": 4800
+    },
+    {
+     "product_id": "prd_402",
+     "product_name": "Desk Clock",
+     "image": "clock",
+     "quantity": 1,
+     "unit_price_cents": 5900
+    }
+   ],
+   "idempotency_key": "ee02a91e-2588-4829-8450-fe6d315bf63f"
+  },
+  {
+   "id": "ORD-10418",
+   "user_id": "usr_502",
+   "status": "paid",
+   "created_at": 1798528435438,
+   "payment_method": "card",
+   "total_amount_cents": 16100,
+   "shipping_address": {
+    "name": "Jonas Eklund",
+    "email": "jonas.eklund@example.com",
+    "line1": "220 Harbour Street",
+    "line2": "",
+    "city": "Seattle",
+    "region": "WA",
+    "postal_code": "98101",
+    "country": "United States"
+   },
+   "items": [
+    {
+     "product_id": "prd_101",
+     "product_name": "Hob Kettle",
+     "image": "kettle",
+     "quantity": 1,
+     "unit_price_cents": 8900
+    },
+    {
+     "product_id": "prd_201",
+     "product_name": "Speckled Mug",
+     "image": "mug",
+     "quantity": 4,
+     "unit_price_cents": 1800
+    }
+   ],
+   "idempotency_key": "8583d1f9-cb39-45a2-ab29-b799961d7fe0"
+  },
+  {
+   "id": "ORD-10417",
+   "user_id": "usr_503",
+   "status": "pending",
+   "created_at": 1798518355438,
+   "payment_method": "bank_transfer",
+   "total_amount_cents": 22000,
+   "shipping_address": {
+    "name": "Renee Castellano",
+    "email": "renee.c@example.com",
+    "line1": "9 Maple Row",
+    "line2": "",
+    "city": "Hudson",
+    "region": "NY",
+    "postal_code": "12534",
+    "country": "United States"
+   },
+   "items": [
+    {
+     "product_id": "prd_102",
+     "product_name": "Cast Iron Casserole",
+     "image": "casserole",
+     "quantity": 1,
+     "unit_price_cents": 14800
+    },
+    {
+     "product_id": "prd_203",
+     "product_name": "Dinner Plates, Set of 4",
+     "image": "plates",
+     "quantity": 1,
+     "unit_price_cents": 7200
+    }
+   ],
+   "idempotency_key": "ce24962b-325e-4d01-9eff-755050c15da7"
+  },
+  {
+   "id": "ORD-10415",
+   "user_id": "usr_504",
+   "status": "paid",
+   "created_at": 1798441315438,
+   "payment_method": "card",
+   "total_amount_cents": 12800,
+   "shipping_address": {
+    "name": "Daniel Osei",
+    "email": "daniel.osei@example.com",
+    "line1": "61 Quarry Road",
+    "line2": "Unit 12",
+    "city": "Austin",
+    "region": "TX",
+    "postal_code": "78704",
+    "country": "United States"
+   },
+   "items": [
+    {
+     "product_id": "prd_105",
+     "product_name": "Pour-Over Coffee Set",
+     "image": "pourover",
+     "quantity": 2,
+     "unit_price_cents": 6400
+    }
+   ],
+   "idempotency_key": "db8a38b0-7b95-4258-a02a-2aef520db791"
+  },
+  {
+   "id": "ORD-10416",
+   "user_id": "usr_501",
+   "status": "shipped",
+   "created_at": 1798363555438,
+   "payment_method": "card",
+   "total_amount_cents": 12900,
+   "shipping_address": {
+    "name": "Sade Martins",
+    "email": "sade.martins@example.com",
+    "line1": "14 Alder Court",
+    "line2": "Flat 3",
+    "city": "Portland",
+    "region": "OR",
+    "postal_code": "97209",
+    "country": "United States"
+   },
+   "items": [
+    {
+     "product_id": "prd_301",
+     "product_name": "Mushroom Table Lamp",
+     "image": "mushroom",
+     "quantity": 1,
+     "unit_price_cents": 12900
+    }
+   ],
+   "idempotency_key": "d04d5985-4c63-47f4-b05f-a0053a82bf87"
+  },
+  {
+   "id": "ORD-10414",
+   "user_id": "usr_505",
+   "status": "cancelled",
+   "created_at": 1798242595438,
+   "payment_method": "bank_transfer",
+   "total_amount_cents": 11500,
+   "shipping_address": {
+    "name": "Mei Hart",
+    "email": "mei.hart@example.com",
+    "line1": "480 Linden Avenue",
+    "line2": "",
+    "city": "Chicago",
+    "region": "IL",
+    "postal_code": "60614",
+    "country": "United States"
+   },
+   "items": [
+    {
+     "product_id": "prd_302",
+     "product_name": "Enamel Pendant",
+     "image": "pendant",
+     "quantity": 1,
+     "unit_price_cents": 11500
+    }
+   ],
+   "idempotency_key": "0de78ee1-df2f-4fe4-a8da-73f12ee254b7"
+  },
+  {
+   "id": "ORD-10411",
+   "user_id": "usr_501",
+   "status": "shipped",
+   "created_at": 1798017955438,
+   "payment_method": "card",
+   "total_amount_cents": 13600,
+   "shipping_address": {
+    "name": "Sade Martins",
+    "email": "sade.martins@example.com",
+    "line1": "14 Alder Court",
+    "line2": "Flat 3",
+    "city": "Portland",
+    "region": "OR",
+    "postal_code": "97209",
+    "country": "United States"
+   },
+   "items": [
+    {
+     "product_id": "prd_101",
+     "product_name": "Hob Kettle",
+     "image": "kettle",
+     "quantity": 1,
+     "unit_price_cents": 8400
+    },
+    {
+     "product_id": "prd_404",
+     "product_name": "Step Candle Holder",
+     "image": "candle",
+     "quantity": 2,
+     "unit_price_cents": 2600
+    }
+   ],
+   "idempotency_key": "c1543a52-e0b4-440a-9e58-ec5ead088561"
+  },
+  {
+   "id": "ORD-10409",
+   "user_id": "usr_502",
+   "status": "shipped",
+   "created_at": 1797758755438,
+   "payment_method": "card",
+   "total_amount_cents": 7800,
+   "shipping_address": {
+    "name": "Jonas Eklund",
+    "email": "jonas.eklund@example.com",
+    "line1": "220 Harbour Street",
+    "line2": "",
+    "city": "Seattle",
+    "region": "WA",
+    "postal_code": "98101",
+    "country": "United States"
+   },
+   "items": [
+    {
+     "product_id": "prd_202",
+     "product_name": "Nesting Bowls, Set of 3",
+     "image": "bowls",
+     "quantity": 1,
+     "unit_price_cents": 5200
+    },
+    {
+     "product_id": "prd_404",
+     "product_name": "Step Candle Holder",
+     "image": "candle",
+     "quantity": 1,
+     "unit_price_cents": 2600
+    }
+   ],
+   "idempotency_key": "37004fbf-cfa5-446d-87b4-c14140e548dd"
+  }
+ ],
+ "audit": [
+  {
+   "id": "AUD-2072",
+   "admin_id": "adm_02",
+   "action": "stock_adjustment",
+   "target_type": "product",
+   "target_id": "prd_103",
+   "target_label": "Turned Pepper Mill",
+   "old_value": 24,
+   "new_value": 23,
+   "note": "−1 Shrinkage",
+   "timestamp": 1798514755438
+  },
+  {
+   "id": "AUD-2071",
+   "admin_id": "adm_01",
+   "action": "stock_adjustment",
+   "target_type": "product",
+   "target_id": "prd_402",
+   "target_label": "Desk Clock",
+   "old_value": 3,
+   "new_value": 13,
+   "note": "+10 Restock",
+   "timestamp": 1798464355438
+  },
+  {
+   "id": "AUD-2070",
+   "admin_id": "adm_03",
+   "action": "price_update",
+   "target_type": "product",
+   "target_id": "prd_204",
+   "target_label": "Ribbed Carafe and Glass",
+   "old_value": 4200,
+   "new_value": 3900,
+   "note": "",
+   "timestamp": 1798432675438
+  },
+  {
+   "id": "AUD-2069",
+   "admin_id": "adm_02",
+   "action": "order_status_change",
+   "target_type": "order",
+   "target_id": "ORD-10416",
+   "target_label": "Order for Sade Martins",
+   "old_value": "paid",
+   "new_value": "shipped",
+   "note": "",
+   "timestamp": 1798389475438
+  },
+  {
+   "id": "AUD-2068",
+   "admin_id": "adm_03",
+   "action": "stock_adjustment",
+   "target_type": "product",
+   "target_id": "prd_104",
+   "target_label": "Serving Boards, Set of 2",
+   "old_value": 2,
+   "new_value": 0,
+   "note": "−2 Damage",
+   "timestamp": 1798328995438
+  },
+  {
+   "id": "AUD-2067",
+   "admin_id": "adm_01",
+   "action": "price_update",
+   "target_type": "product",
+   "target_id": "prd_101",
+   "target_label": "Hob Kettle",
+   "old_value": 8400,
+   "new_value": 8900,
+   "note": "",
+   "timestamp": 1798277155438
+  },
+  {
+   "id": "AUD-2066",
+   "admin_id": "adm_01",
+   "action": "stock_adjustment",
+   "target_type": "product",
+   "target_id": "prd_302",
+   "target_label": "Enamel Pendant",
+   "old_value": 7,
+   "new_value": 8,
+   "note": "+1 Order cancelled",
+   "timestamp": 1798259875438
+  },
+  {
+   "id": "AUD-2065",
+   "admin_id": "adm_01",
+   "action": "order_status_change",
+   "target_type": "order",
+   "target_id": "ORD-10414",
+   "target_label": "Order for Mei Hart",
+   "old_value": "pending",
+   "new_value": "cancelled",
+   "note": "1 unit returned to stock",
+   "timestamp": 1798259875438
+  },
+  {
+   "id": "AUD-2064",
+   "admin_id": "adm_03",
+   "action": "soft_delete",
+   "target_type": "product",
+   "target_id": "prd_404",
+   "target_label": "Step Candle Holder",
+   "old_value": "active",
+   "new_value": "archived",
+   "note": "",
+   "timestamp": 1798190755438
+  },
+  {
+   "id": "AUD-2063",
+   "admin_id": "adm_02",
+   "action": "order_status_change",
+   "target_type": "order",
+   "target_id": "ORD-10411",
+   "target_label": "Order for Sade Martins",
+   "old_value": "paid",
+   "new_value": "shipped",
+   "note": "",
+   "timestamp": 1798061155438
+  },
+  {
+   "id": "AUD-2062",
+   "admin_id": "adm_01",
+   "action": "stock_adjustment",
+   "target_type": "product",
+   "target_id": "prd_201",
+   "target_label": "Speckled Mug",
+   "old_value": 12,
+   "new_value": 60,
+   "note": "+48 Restock",
+   "timestamp": 1797888355438
+  },
+  {
+   "id": "AUD-2061",
+   "admin_id": "adm_02",
+   "action": "order_status_change",
+   "target_type": "order",
+   "target_id": "ORD-10409",
+   "target_label": "Order for Jonas Eklund",
+   "old_value": "paid",
+   "new_value": "shipped",
+   "note": "",
+   "timestamp": 1797793315438
+  }
+ ],
+ "idempotency": {}
+}
