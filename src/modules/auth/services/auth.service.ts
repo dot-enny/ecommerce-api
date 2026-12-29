@@ -2,14 +2,14 @@ import { randomUUID, createHash } from "node:crypto";
 import { generateRefreshToken, hashPassword, signAccessToken, verifyPassword } from "../auth.utils.js";
 import { createUser, fetchRefreshToken, fetchUserByEmail, findTokenFamily, findUserByEmail, findUserById, invalidateTokenFamily, rotateRefreshToken, storeRefreshToken } from "../repositories/auth.repository.js";
 
-export const registerUser = async (email: string, password: string) => {
+export const registerUser = async (email: string, password: string, name: string) => {
     const existingUser = await findUserByEmail(email);
 
     if (existingUser) throw new Error("USER_ALREADY_EXISTS");
 
     const passwordHash = await hashPassword(password);
 
-    const record = createUser(email, passwordHash)
+    const record = createUser(email, passwordHash, name)
 
     return record;
 };
@@ -38,6 +38,7 @@ export const loginUser = async (email: string, password: string) => {
         user: {
             id: existingUser.id,
             email: existingUser.email,
+            name: existingUser.name,
             role: existingUser.role
         },
     };

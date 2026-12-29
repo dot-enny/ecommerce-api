@@ -18,6 +18,7 @@ export function createTestUser() {
     return {
         email: `test-${Date.now()}-${Math.random().toString(16).slice(2)}@example.com`,
         password: "StrongPassword123!",
+        name: "Test Shopper",
     };
 }
 

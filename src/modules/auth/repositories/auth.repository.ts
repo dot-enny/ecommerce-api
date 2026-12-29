@@ -12,21 +12,21 @@ export const findUserByEmail = async (email: string) => {
 
 export const fetchUserByEmail = async (email: string) => {
     const result = await pool.query(
-      'SELECT id, email, password_hash, role FROM users WHERE email = $1',
+      'SELECT id, email, name, password_hash, role FROM users WHERE email = $1',
       [email.toLowerCase()]
     );
 
     return result.rows[0];
 }
 
-export const createUser = async (email: string, passwordHash: string) => {
+export const createUser = async (email: string, passwordHash: string, name: string) => {
     const result = await pool.query(
         `
-            INSERT INTO users (email, password_hash)
-            VALUES ($1, $2)
-            RETURNING id, email, role, created_at
+            INSERT INTO users (email, password_hash, name)
+            VALUES ($1, $2, $3)
+            RETURNING id, email, name, role, created_at
         `,
-        [email.toLowerCase(), passwordHash]
+        [email.toLowerCase(), passwordHash, name]
     );
 
     return result.rows[0];
@@ -61,7 +61,7 @@ export const invalidateTokenFamily = async (familyId: string) => {
 }
 
 export const findUserById = async (userId: number) => {
-    const result = await pool.query('SELECT id, email, role, created_at FROM users WHERE id = $1', [userId]);
+    const result = await pool.query('SELECT id, email, name, role, created_at FROM users WHERE id = $1', [userId]);
     return result.rows[0] ?? null
 }
 
