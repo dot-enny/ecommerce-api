@@ -90,7 +90,10 @@ For an existing database whose data must be preserved, `CREATE TABLE IF NOT EXIS
 ```powershell
 Get-Content migrations\001_admin_product_lifecycle.sql | docker exec -i ecomm_postgres psql -U ecomm_user -d ecomm_db
 Get-Content migrations\002_storefront_order_flows.sql | docker exec -i ecomm_postgres psql -U ecomm_user -d ecomm_db
+Get-Content migrations\003_journal_storefront.sql | docker exec -i ecomm_postgres psql -U ecomm_user -d ecomm_db
 ```
+
+`003` adds `users.name`. Registration now requires a name, and login, refresh responses and `/api/profile` return it.
 
 Set `FRONTEND_ORIGINS` to a comma-separated allowlist of exact browser origins. Production startup requires it. The development default is `http://localhost:5173`.
 
@@ -105,6 +108,23 @@ npm run seed
 ```
 
 The seed command adds 20 sample products each time it runs.
+
+#### Journal demo data (for the Plinth storefront and back office)
+
+```bash
+npm run seed:journal
+```
+
+Loads the Journal storefront's catalogue (4 departments, 16 products with explicit ids 101-404 and image URLs under `PLINTH_ASSET_BASE`, default `http://localhost:3001`), shoppers with order history and an open cart, three staff accounts, and the audit history. It is idempotent, runs in one transaction, and **refuses to run when `NODE_ENV=production`**. Point it at a development database you are happy to fill: it sets product stock and resets id sequences so the next order is `10420`.
+
+Development-only accounts it creates (never shown in the UI):
+
+| Account | Email | Password |
+| :--- | :--- | :--- |
+| Shopper | `sade.martins@example.com` | `plinth-demo` |
+| Staff (administrator) | `adaeze.obi@plinth.example` | `back-office-demo` |
+
+The other seeded shoppers and staff get random passwords, since nothing needs to sign in as them.
 
 ### 5. Check the API
 
@@ -136,6 +156,13 @@ The server requires PostgreSQL, Redis, `ACCESS_TOKEN_SECRET`, and `STRIPE_SECRET
 | `POST` | `/api/auth/login` | Authenticate user and issue access + refresh tokens |
 | `POST` | `/api/auth/refresh` | Rotate refresh token pair |
 | `POST` | `/api/auth/logout` | Revoke active refresh token family |
+| `PUT` | `/api/auth/password` | Change password (`current_password`, `new_password`). Ends every other session; this one continues. Lives under `/api/auth` because the refresh cookie is only sent to that path |
+| `GET` | `/api/profile` | The signed-in user: `id`, `email`, `name`, `role` |
+| `PATCH` | `/api/me` | Update the signed-in user's `name` |
+
+**Errors** are `{ "error": "<message>", "code": "<CODE>", "details"?: {...} }`. Clients should branch on `code`, never on the message. Codes include `VALIDATION_FAILED` (with `details.fields`), `INVALID_CREDENTIALS` (`details.attempts_left` from the third miss), `TOO_MANY_ATTEMPTS`, `NOT_STAFF`, `EMAIL_TAKEN`, `AUTH_REQUIRED`, `SESSION_EXPIRED`, `SESSION_COMPROMISED`, `FORBIDDEN`, `EXCEEDS_STOCK`, `STOCK_CONFLICT`, `TOTAL_CHANGED`, `CART_EMPTY`, `IDEMPOTENCY_KEY_REQUIRED`, `REQUEST_IN_PROGRESS`, `RECOVERY_REQUIRED`, `STOCK_BELOW_ZERO` and `INVALID_DELTA`. The full list is in `src/lib/http-error.ts`.
+
+**Sign-in rules.** Passwords need at least 10 characters, must differ from the email, and must not be on a short common-password list. `login` accepts `audience: "staff"`: a non-admin account then gets `403 NOT_STAFF` and no session. Five wrong passwords for one email from one address pause sign-in for 15 minutes (`429 TOO_MANY_ATTEMPTS`, `Retry-After`); counters live in Redis and a Redis outage never blocks sign-in.
 
 ### Catalog & Cart
 | Method | Endpoint | Description |
@@ -157,6 +184,8 @@ The server requires PostgreSQL, Redis, `ACCESS_TOKEN_SECRET`, and `STRIPE_SECRET
 | `POST` | `/api/orders/:orderId/cancel` | Cancel a `pending` order and restore reserved stock |
 | `POST` | `/api/webhooks/stripe` | Receive and verify signed Stripe payment events |
 
+Checkout accepts an optional `expected_total_cents`: if prices moved since the shopper saw their total it answers `409 TOTAL_CHANGED` with `details: { was, now }` before reserving anything. When stock is short it reports every failing line at once as `409 STOCK_CONFLICT` with `details.conflicts: [{ product_id, name, requested, available, reason }]`. Admin accounts get `403`. `GET /api/orders` includes each order's `items` as sold.
+
 Checkout requires an `Idempotency-Key` header and a JSON `shipping_address` with `recipient_name`, `address_line_1`, `city`, `region`, `postal_code`, and a two-letter `country` code. `address_line_2` and `phone` are optional. Shipping and tax are not charged in this version. Pending payments are cancelled after 30 minutes; inventory is restored only after Stripe confirms cancellation. The order exposes `cancellation_reason` (`customer_request`, `payment_timeout`, or `stripe_cancelled`) so the client can distinguish customer cancellation from timeout. An unresolved Stripe create is retried using the persisted Stripe idempotency key; after that key's safe recovery window, the order is flagged `reconciliation_required` for operator review instead of risking duplicate payment creation.
 
 ### Admin
@@ -165,15 +194,17 @@ Admin routes require a bearer access token whose role is `admin`.
 
 | Method | Endpoint | Description |
 | :--- | :--- | :--- |
-| `GET` | `/api/admin/categories` | Paginated category list |
+| `GET` | `/api/admin/categories` | Paginated category list with `product_count` (live) and `all_product_count` |
 | `POST` | `/api/admin/categories` | Create a category |
-| `GET` | `/api/admin/products` | Paginated product list; supports `status` (`active`, `discontinued`, `all`), `category_id`, and `q` |
+| `GET` | `/api/admin/products` | Paginated product list; supports `status` (`active`, `discontinued`, `all`), `category_id`, and `q`. Each product has `open_carts` and `past_orders`; the response has status `counts` |
 | `POST` | `/api/admin/products` | Create a product; optional `image_url` must be HTTP(S) |
 | `PATCH` | `/api/admin/products/:id` | Update product fields, including/clearing `image_url` |
 | `POST` | `/api/admin/products/:id/stock` | Set stock quantity |
+| `POST` | `/api/admin/products/:id/stock-adjustments` | Add a signed `delta` to the current stock with a `reason` (`restock`, `return`, `damage`, `shrinkage`, `correction`). Atomic under a row lock; `422 STOCK_BELOW_ZERO` (`details.current`) if it would go negative; audited with the reason in the same transaction |
+| `GET` | `/api/admin/audit-logs` | Read-only, newest first. Supports `kind` (`price`, `stock`, `status`, `archive`, `catalogue`), `admin_id`, `q`, `page`, `limit`; returns `kind_counts` and the `admins` who appear. There is no route that edits or deletes entries |
 | `DELETE` | `/api/admin/products/:id` | Discontinue a product |
 | `PATCH` | `/api/admin/products/:id/restore` | Restore a discontinued product |
-| `GET` | `/api/admin/orders` | Paginated order list; supports `status`, includes `reconciliation_required` for unresolved payment incidents |
+| `GET` | `/api/admin/orders` | Paginated order list; supports `status`, `q` (order number, customer name or email) and `from` (ISO date). Rows include `customer_name`, `item_count`, `first_item`, and `reconciliation_required`; the response has per-status `counts` |
 | `GET` | `/api/admin/orders/:id` | Order detail with customer, shipping address, and item snapshots |
 | `PATCH` | `/api/admin/orders/:id/status` | Mark a paid order shipped or a shipped order delivered |
 
