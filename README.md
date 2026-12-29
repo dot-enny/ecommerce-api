@@ -83,7 +83,18 @@ docker compose up -d
 
 ### 4. Initialize the Database and Seed Sample Data
 
-The server creates the schema automatically when it starts. Run it first, then seed sample categories and products from another terminal if desired:
+For a fresh or intentionally reset development database, do not run the migration scripts: start the server with `npm run dev`, and `initDb()` creates the complete current schema from `src/db.ts`.
+
+For an existing database whose data must be preserved, `CREATE TABLE IF NOT EXISTS` does not add columns to existing tables. Apply the numbered SQL migrations in order before using the new admin/storefront flows:
+
+```powershell
+Get-Content migrations\001_admin_product_lifecycle.sql | docker exec -i ecomm_postgres psql -U ecomm_user -d ecomm_db
+Get-Content migrations\002_storefront_order_flows.sql | docker exec -i ecomm_postgres psql -U ecomm_user -d ecomm_db
+```
+
+Set `FRONTEND_ORIGINS` to a comma-separated allowlist of exact browser origins. Production startup requires it. The development default is `http://localhost:5173`.
+
+Run the server, then seed sample categories and products from another terminal if desired:
 
 ```bash
 npm run dev
@@ -129,7 +140,9 @@ The server requires PostgreSQL, Redis, `ACCESS_TOKEN_SECRET`, and `STRIPE_SECRET
 ### Catalog & Cart
 | Method | Endpoint | Description |
 | :--- | :--- | :--- |
-| `GET` | `/api/products` | List active products with category filtering |
+| `GET` | `/api/categories` | List categories and active product counts |
+| `GET` | `/api/products` | List active products; supports `category_id`, `q`, `sort` (`newest`, `price_asc`, `price_desc`), `page`, and `limit` (maximum 50) |
+| `GET` | `/api/products/:productId` | Fetch one active product |
 | `GET` | `/api/cart` | Retrieve authenticated user's cart items and subtotals |
 | `POST` | `/api/cart/items` | Add a product to the cart |
 | `PATCH` | `/api/cart/items/:cartItemId` | Update exact item quantity |
@@ -139,9 +152,40 @@ The server requires PostgreSQL, Redis, `ACCESS_TOKEN_SECRET`, and `STRIPE_SECRET
 | Method | Endpoint | Description |
 | :--- | :--- | :--- |
 | `POST` | `/api/orders/checkout` | Reserve stock, create pending order, and initialize Stripe `PaymentIntent` |
+| `GET` | `/api/orders` | List the authenticated customer's orders with pagination |
 | `GET` | `/api/orders/:orderId` | Fetch order status and itemized receipt |
 | `POST` | `/api/orders/:orderId/cancel` | Cancel a `pending` order and restore reserved stock |
 | `POST` | `/api/webhooks/stripe` | Receive and verify signed Stripe payment events |
+
+Checkout requires an `Idempotency-Key` header and a JSON `shipping_address` with `recipient_name`, `address_line_1`, `city`, `region`, `postal_code`, and a two-letter `country` code. `address_line_2` and `phone` are optional. Shipping and tax are not charged in this version. Pending payments are cancelled after 30 minutes; inventory is restored only after Stripe confirms cancellation. The order exposes `cancellation_reason` (`customer_request`, `payment_timeout`, or `stripe_cancelled`) so the client can distinguish customer cancellation from timeout. An unresolved Stripe create is retried using the persisted Stripe idempotency key; after that key's safe recovery window, the order is flagged `reconciliation_required` for operator review instead of risking duplicate payment creation.
+
+### Admin
+
+Admin routes require a bearer access token whose role is `admin`.
+
+| Method | Endpoint | Description |
+| :--- | :--- | :--- |
+| `GET` | `/api/admin/categories` | Paginated category list |
+| `POST` | `/api/admin/categories` | Create a category |
+| `GET` | `/api/admin/products` | Paginated product list; supports `status` (`active`, `discontinued`, `all`), `category_id`, and `q` |
+| `POST` | `/api/admin/products` | Create a product; optional `image_url` must be HTTP(S) |
+| `PATCH` | `/api/admin/products/:id` | Update product fields, including/clearing `image_url` |
+| `POST` | `/api/admin/products/:id/stock` | Set stock quantity |
+| `DELETE` | `/api/admin/products/:id` | Discontinue a product |
+| `PATCH` | `/api/admin/products/:id/restore` | Restore a discontinued product |
+| `GET` | `/api/admin/orders` | Paginated order list; supports `status`, includes `reconciliation_required` for unresolved payment incidents |
+| `GET` | `/api/admin/orders/:id` | Order detail with customer, shipping address, and item snapshots |
+| `PATCH` | `/api/admin/orders/:id/status` | Mark a paid order shipped or a shipped order delivered |
+
+The API does not expose public admin promotion. Provision the initial administrator through a trusted operator connection after registering the account:
+
+```sql
+UPDATE users SET role = 'admin' WHERE email = 'admin@example.com';
+```
+
+The browser must send credentialed requests for refresh/logout so the HTTP-only refresh cookie is included (for example, `credentials: "include"` with `fetch`). Keep access tokens in memory where practical; never read the refresh token in frontend JavaScript.
+
+The refresh cookie uses `SameSite=Strict`; deploy the frontend and API on the same site (for example, sibling subdomains under one domain) for browser refresh to work without changing the CSRF model. A cross-site deployment requires a deliberate cookie and CSRF-protection change rather than only enabling CORS.
 
 ---
 
