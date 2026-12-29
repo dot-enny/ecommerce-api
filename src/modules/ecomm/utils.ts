@@ -17,3 +17,13 @@ export function isPositiveInteger(value: unknown): value is number {
 export function isNonNegativeInteger(value: unknown) {
   return isPositiveInteger(value) || value === 0;
 }
+
+export function isHttpUrl(value: unknown): value is string {
+  if (typeof value !== "string") return false;
+  try {
+    const url = new URL(value);
+    return url.protocol === "http:" || url.protocol === "https:";
+  } catch {
+    return false;
+  }
+}

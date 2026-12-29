@@ -29,22 +29,25 @@ export async function createEcommTestFixture() {
   return {
     userId,
     token,
+    categoryId,
     async createProduct({
       name = "Test product",
       priceCents = 1200,
       stockQuantity = 10,
+      imageUrl = null,
     }: {
       name?: string;
       priceCents?: number;
       stockQuantity?: number;
+      imageUrl?: string | null;
     } = {}) {
       const result = await pool.query(
         `
-          INSERT INTO products (category_id, name, price_cents, stock_quantity)
-          VALUES ($1, $2, $3, $4)
+          INSERT INTO products (category_id, name, price_cents, stock_quantity, image_url)
+          VALUES ($1, $2, $3, $4, $5)
           RETURNING id
         `,
-        [categoryId, name, priceCents, stockQuantity]
+        [categoryId, name, priceCents, stockQuantity, imageUrl]
       );
       const productId: number = result.rows[0].id;
       productIds.push(productId);

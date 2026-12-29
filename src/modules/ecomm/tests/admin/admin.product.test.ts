@@ -79,6 +79,7 @@ describe("Admin product endpoint", () => {
         description: "A test product",
         price_cents: 2599,
         stock_quantity: 5,
+        image_url: "https://cdn.example.test/keyboard.jpg",
       });
 
     expect(response.status).toBe(201);
@@ -88,6 +89,7 @@ describe("Admin product endpoint", () => {
       description: "A test product",
       price_cents: 2599,
       stock_quantity: 5,
+      image_url: "https://cdn.example.test/keyboard.jpg",
     });
 
     productIds.push(response.body.product.id);
@@ -133,6 +135,24 @@ describe("Admin product endpoint", () => {
     expect(response.body.error).toBe("invalid product category");
   });
 
+  it("rejects non-HTTP product image URLs", async () => {
+    fixture = await createEcommTestFixture();
+    const categoryId = await createCategoryForTest();
+    const response = await request(app)
+      .post("/api/admin/products")
+      .set(adminAuthHeader())
+      .send({
+        name: "Invalid image product",
+        category_id: categoryId,
+        price_cents: 1500,
+        stock_quantity: 1,
+        image_url: "javascript:alert(1)",
+      });
+
+    expect(response.status).toBe(400);
+    expect(response.body.error).toContain("image_url");
+  });
+
   it("updates only supplied fields and preserves the rest", async () => {
     fixture = await createEcommTestFixture();
     const categoryId = await createCategoryForTest();
@@ -141,7 +161,7 @@ describe("Admin product endpoint", () => {
     const response = await request(app)
       .patch(`/api/admin/products/${productId}`)
       .set(adminAuthHeader())
-      .send({ name: "Renamed product" });
+      .send({ name: "Renamed product", image_url: "https://cdn.example.test/renamed.jpg" });
 
     expect(response.status).toBe(200);
     expect(response.body.product).toMatchObject({
@@ -151,6 +171,7 @@ describe("Admin product endpoint", () => {
       description: "Original description",
       price_cents: 2500,
       stock_quantity: 3,
+      image_url: "https://cdn.example.test/renamed.jpg",
     });
 
     const updateAudit = await pool.query(

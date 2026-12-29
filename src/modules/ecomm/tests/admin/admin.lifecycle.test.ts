@@ -163,4 +163,43 @@ describe("Admin lifecycle endpoints", () => {
     expect(restoreResponse.status).toBe(400);
     expect(orderResponse.status).toBe(400);
   });
+
+  it("provides paginated admin product, category, and order lists", async () => {
+    fixture = await createEcommTestFixture();
+    const productId = await fixture.createProduct({ name: "Admin list product" });
+    const orderId = await createOrder("paid");
+    const auth = adminAuthHeader();
+
+    const products = await request(app)
+      .get("/api/admin/products?status=active&q=Admin%20list%20product")
+      .set(auth);
+    expect(products.status).toBe(200);
+    expect(products.body.products.some((product: { id: number }) => product.id === productId)).toBe(true);
+
+    const categories = await request(app).get("/api/admin/categories").set(auth);
+    expect(categories.status).toBe(200);
+    expect(categories.body.categories.some((category: { id: number }) => category.id === fixture!.categoryId)).toBe(true);
+
+    const orders = await request(app).get("/api/admin/orders?status=paid").set(auth);
+    expect(orders.status).toBe(200);
+    expect(orders.body.orders.some((order: { id: number }) => order.id === orderId)).toBe(true);
+    expect(orders.body.pagination.limit).toBe(20);
+
+    const detail = await request(app).get(`/api/admin/orders/${orderId}`).set(auth);
+    expect(detail.status).toBe(200);
+    expect(detail.body.order).toMatchObject({
+      id: orderId,
+      customer_email: expect.stringContaining("@example.test"),
+    });
+  });
+
+  it("keeps admin lists inaccessible to customers and unauthenticated callers", async () => {
+    fixture = await createEcommTestFixture();
+    const customerResponse = await request(app).get("/api/admin/products")
+      .set("Authorization", `Bearer ${fixture.token}`);
+    const anonymousResponse = await request(app).get("/api/admin/products");
+
+    expect(customerResponse.status).toBe(403);
+    expect(anonymousResponse.status).toBe(401);
+  });
 });

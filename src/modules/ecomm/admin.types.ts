@@ -4,6 +4,7 @@ export type CreateProductInput = {
   description: string | null;
   price_cents: number;
   stock_quantity: number;
+  image_url?: string | null;
 };
 
 export type UpdateProductInput = {
@@ -11,6 +12,7 @@ export type UpdateProductInput = {
   category_id?: number;
   description?: string | null;
   price_cents?: number;
+  image_url?: string | null;
 };
 
 export type OrderStatus = 'pending' | 'paid' | 'shipped' | 'cancelled' | 'delivered';

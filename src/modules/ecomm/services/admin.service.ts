@@ -95,7 +95,11 @@ export const updateProductStockService = async (stockQuantity: number, productId
   return updatedProduct;
 }
 
-export const updateOrderStatusService = async (orderStatus: AdminOrderStatus, orderId: number, adminId: number) => {
+export const updateOrderStatusService = async (
+  orderStatus: AdminOrderStatus,
+  orderId: number,
+  adminId: number
+) => {
   const result = await adminRepo.updateOrderStatus(
     orderStatus,
     orderId,
