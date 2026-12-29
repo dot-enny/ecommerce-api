@@ -1,6 +1,6 @@
 import { randomUUID, createHash } from "node:crypto";
 import { generateRefreshToken, hashPassword, signAccessToken, verifyPassword } from "../auth.utils.js";
-import { createUser, fetchRefreshToken, fetchUserByEmail, findTokenFamily, findUserByEmail, findUserById, invalidateTokenFamily, rotateRefreshToken, storeRefreshToken } from "../repositories/auth.repository.js";
+import { createUser, deleteOtherTokenFamilies, fetchPasswordHash, updatePasswordHash, updateUserName, fetchRefreshToken, fetchUserByEmail, findTokenFamily, findUserByEmail, findUserById, invalidateTokenFamily, rotateRefreshToken, storeRefreshToken } from "../repositories/auth.repository.js";
 
 export const registerUser = async (email: string, password: string, name: string) => {
     const existingUser = await findUserByEmail(email);
@@ -14,13 +14,16 @@ export const registerUser = async (email: string, password: string, name: string
     return record;
 };
 
-export const loginUser = async (email: string, password: string) => {
+export const loginUser = async (email: string, password: string, options: { staffOnly?: boolean } = {}) => {
     const existingUser = await fetchUserByEmail(email)
     if (!existingUser) throw new Error("INVALID_CREDENTIALS")
 
     // Verify password with Argon2
     const isValid = await verifyPassword(password, existingUser.password_hash)
     if (!isValid) throw new Error("INVALID_CREDENTIALS")
+
+    // The staff sign-in refuses shopper accounts before any session exists.
+    if (options.staffOnly && existingUser.role !== 'admin') throw new Error("NOT_STAFF")
 
     // Issue short-lived access token
     const accessToken = signAccessToken({ userId: existingUser.id, role: existingUser.role });
@@ -106,4 +109,24 @@ export const logoutUser = async (rawRefreshToken: string) => {
     const tokenHash = createHash('sha256').update(rawRefreshToken).digest('hex');
     const familyId = await findTokenFamily(tokenHash);
     if (familyId) await invalidateTokenFamily(familyId);
+}
+
+export const renameUser = async (userId: number, name: string) => {
+    const user = await updateUserName(userId, name);
+    if (!user) throw new Error("USER_NOT_FOUND");
+    return user;
+}
+
+/** Changes the password and signs every other device out; the session calling this carries on. */
+export const changePassword = async (userId: number, current: string, next: string, rawRefreshToken: string | undefined) => {
+    const hash = await fetchPasswordHash(userId);
+    if (!hash) throw new Error("USER_NOT_FOUND");
+    if (!(await verifyPassword(current, hash))) throw new Error("CURRENT_PASSWORD_INCORRECT");
+
+    await updatePasswordHash(userId, await hashPassword(next));
+
+    const keepFamily = rawRefreshToken
+        ? await findTokenFamily(createHash('sha256').update(rawRefreshToken).digest('hex'))
+        : null;
+    await deleteOtherTokenFamilies(userId, keepFamily);
 }

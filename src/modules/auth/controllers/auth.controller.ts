@@ -1,8 +1,9 @@
 import { type Request, type Response } from "express"
-import { getUser, loginUser as loginUserService, logoutUser as logoutUserService, refreshToken as refreshTokenService, registerUser as registerUserService } from "../services/auth.service.js";
+import { changePassword as changePasswordService, getUser, loginUser as loginUserService, renameUser, logoutUser as logoutUserService, refreshToken as refreshTokenService, registerUser as registerUserService } from "../services/auth.service.js";
 import { sendError, sendInternalError } from "../../../lib/http-error.js";
+import { clearFailures, lockedForSeconds, MAX_FAILURES, recordFailure, throttleKey } from "../../../lib/login-throttle.js";
+import { passwordProblem } from "../password-policy.js";
 
-const MIN_PASSWORD_LENGTH = 10;
 const MAX_NAME_LENGTH = 120;
 
 export const register = async (req: Request, res: Response) => {
@@ -18,11 +19,8 @@ export const register = async (req: Request, res: Response) => {
     if (!email || typeof email !== 'string' || !email.includes('@')) {
         fields.email = 'A valid email address is required.';
     }
-    if (!password || typeof password !== 'string' || password.length < MIN_PASSWORD_LENGTH) {
-        fields.password = `Password must be at least ${MIN_PASSWORD_LENGTH} characters long.`;
-    } else if (typeof email === 'string' && password.toLowerCase() === email.toLowerCase()) {
-        fields.password = 'Password must not be the email address.';
-    }
+    const problem = passwordProblem(password, typeof email === 'string' ? email : undefined);
+    if (problem) fields.password = problem;
 
     if (Object.keys(fields).length > 0) {
         return sendError(res, 400, "VALIDATION_FAILED", Object.values(fields)[0]!, { fields });
@@ -44,6 +42,11 @@ export const register = async (req: Request, res: Response) => {
     return sendInternalError(res);
 };
 
+function tooManyAttempts(res: Response, seconds: number) {
+    res.set('Retry-After', String(seconds));
+    return sendError(res, 429, "TOO_MANY_ATTEMPTS", "Too many attempts. Sign-in is paused for a while.", { retry_after_seconds: seconds });
+}
+
 export const login = async (req: Request, res: Response) => {
     const { email, password } = req.body ?? {};
 
@@ -57,8 +60,15 @@ export const login = async (req: Request, res: Response) => {
         return sendError(res, 400, "VALIDATION_FAILED", "A valid email and password are required.");
     }
 
+    const staffOnly = req.body?.audience === 'staff';
+    const key = throttleKey(email, req.ip);
+
+    const lockedFor = await lockedForSeconds(key);
+    if (lockedFor > 0) return tooManyAttempts(res, lockedFor);
+
     try {
-        const { accessToken, rawToken, user } = await loginUserService(email, password)
+        const { accessToken, rawToken, user } = await loginUserService(email, password, { staffOnly })
+        await clearFailures(key);
 
         // Set refresh token in httpOnly cookie
         res.cookie('refreshToken', rawToken, {
@@ -72,8 +82,16 @@ export const login = async (req: Request, res: Response) => {
         return res.status(200).json({ accessToken, user });
 
     } catch (error) {
+        if (error instanceof Error && error.message === "NOT_STAFF") {
+            return sendError(res, 403, "NOT_STAFF", "This account is not a staff account.");
+        }
         if (error instanceof Error && error.message === "INVALID_CREDENTIALS") {
-            return sendError(res, 401, "INVALID_CREDENTIALS", "Invalid email or password.");
+            const failures = await recordFailure(key);
+            if (failures >= MAX_FAILURES) return tooManyAttempts(res, await lockedForSeconds(key));
+            return sendError(
+                res, 401, "INVALID_CREDENTIALS", "Invalid email or password.",
+                failures >= 3 ? { attempts_left: MAX_FAILURES - failures } : undefined
+            );
         }
 
         console.error("Login error:", error);
@@ -171,3 +189,49 @@ export const logout = async (req: Request, res: Response) => {
 
     return res.status(200).json({ message: 'Logged out successfully.' });
 }
+
+
+export const updateProfile = async (req: Request, res: Response) => {
+    const { name } = req.body ?? {};
+    if (typeof name !== 'string' || !name.trim()) {
+        return sendError(res, 400, "VALIDATION_FAILED", "Name is required.", { fields: { name: "Name is required." } });
+    }
+    if (name.trim().length > MAX_NAME_LENGTH) {
+        const message = `Name must be at most ${MAX_NAME_LENGTH} characters.`;
+        return sendError(res, 400, "VALIDATION_FAILED", message, { fields: { name: message } });
+    }
+    try {
+        const user = await renameUser(req.user!.userId, name.trim());
+        return res.status(200).json({ user });
+    } catch (error) {
+        if (error instanceof Error && error.message === "USER_NOT_FOUND") {
+            return sendError(res, 404, "NOT_FOUND", "User not found.");
+        }
+        console.error("Profile update error:", error);
+    }
+    return sendInternalError(res);
+};
+
+export const changePassword = async (req: Request, res: Response) => {
+    const { current_password: current, new_password: next } = req.body ?? {};
+    if (typeof current !== 'string' || !current || typeof next !== 'string') {
+        return sendError(res, 400, "VALIDATION_FAILED", "current_password and new_password are required.");
+    }
+    try {
+        const user = await getUser(req.user!.userId);
+        const problem = passwordProblem(next, user.email) ?? (next === current ? "Choose a password different from your current one." : null);
+        if (problem) return sendError(res, 400, "VALIDATION_FAILED", problem, { fields: { new_password: problem } });
+
+        await changePasswordService(req.user!.userId, current, next, req.cookies.refreshToken);
+        return res.status(200).json({ message: 'Password updated. Other devices were signed out.' });
+    } catch (error) {
+        if (error instanceof Error && error.message === "CURRENT_PASSWORD_INCORRECT") {
+            return sendError(res, 422, "CURRENT_PASSWORD_INCORRECT", "That is not your current password.");
+        }
+        if (error instanceof Error && error.message === "USER_NOT_FOUND") {
+            return sendError(res, 404, "NOT_FOUND", "User not found.");
+        }
+        console.error("Password change error:", error);
+    }
+    return sendInternalError(res);
+};

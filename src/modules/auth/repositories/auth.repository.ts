@@ -119,3 +119,33 @@ export const findTokenFamily = async (tokenHash: string) => {
 
     return result.rows[0]?.family_id ?? null
 }
+
+export const updateUserName = async (userId: number, name: string) => {
+    const result = await pool.query(
+        'UPDATE users SET name = $2 WHERE id = $1 RETURNING id, email, name, role, created_at',
+        [userId, name]
+    );
+    return result.rows[0] ?? null;
+}
+
+export const fetchPasswordHash = async (userId: number): Promise<string | null> => {
+    const result = await pool.query('SELECT password_hash FROM users WHERE id = $1', [userId]);
+    return result.rows[0]?.password_hash ?? null;
+}
+
+export const updatePasswordHash = async (userId: number, passwordHash: string) => {
+    await pool.query('UPDATE users SET password_hash = $2 WHERE id = $1', [userId, passwordHash]);
+}
+
+/**
+ * Ends every session of a user except the one in `keepFamilyId`. The other
+ * sessions' tokens are deleted (not flagged revoked): their next refresh is an
+ * ordinary "session expired", not a replay-attack alarm.
+ */
+export const deleteOtherTokenFamilies = async (userId: number, keepFamilyId: string | null) => {
+    const result = await pool.query(
+        'DELETE FROM refresh_tokens WHERE user_id = $1 AND ($2::uuid IS NULL OR family_id <> $2::uuid)',
+        [userId, keepFamilyId]
+    );
+    return result.rowCount ?? 0;
+}
