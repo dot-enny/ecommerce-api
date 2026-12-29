@@ -21,10 +21,11 @@ function isOrderStatus(value: unknown): value is OrderStatus {
         || value === "cancelled" || value === "delivered";
 }
 
-function pageResult(resource: string, rows: unknown[], total: number, page: number, limit: number) {
+function pageResult(resource: string, rows: unknown[], total: number, page: number, limit: number, extra: Record<string, unknown> = {}) {
     return {
         [resource]: rows,
         pagination: { page, limit, total, total_pages: Math.ceil(total / limit) },
+        ...extra,
     };
 }
 
@@ -47,7 +48,7 @@ export async function listAdminProducts(req: Request, res: Response) {
             ...pagination, status, categoryId,
             search: typeof req.query.q === "string" ? req.query.q.trim() : undefined,
         });
-        return res.status(200).json(pageResult("products", result.rows, result.total, pagination.page, pagination.limit));
+        return res.status(200).json(pageResult("products", result.rows, result.total, pagination.page, pagination.limit, { counts: result.counts }));
     } catch (error) {
         console.error("Error listing admin products:", error);
         return sendInternalError(res);
@@ -78,11 +79,23 @@ export async function listAdminOrders(req: Request, res: Response) {
     if (status !== undefined && !isOrderStatus(status)) {
         return sendError(res, 400, "VALIDATION_FAILED", "Invalid order status.");
     }
+    if (req.query.q !== undefined && typeof req.query.q !== "string") {
+        return sendError(res, 400, "VALIDATION_FAILED", "q must be a string.");
+    }
+    let from: Date | undefined;
+    if (req.query.from !== undefined) {
+        from = typeof req.query.from === "string" ? new Date(req.query.from) : undefined;
+        if (!from || Number.isNaN(from.getTime())) {
+            return sendError(res, 400, "VALIDATION_FAILED", "from must be an ISO date or time.");
+        }
+    }
     try {
         const result = await adminRepo.listAdminOrders({
             ...pagination, status: isOrderStatus(status) ? status : undefined,
+            search: typeof req.query.q === "string" ? req.query.q.trim() || undefined : undefined,
+            from,
         });
-        return res.status(200).json(pageResult("orders", result.rows, result.total, pagination.page, pagination.limit));
+        return res.status(200).json(pageResult("orders", result.rows, result.total, pagination.page, pagination.limit, { counts: result.counts }));
     } catch (error) {
         console.error("Error listing admin orders:", error);
         return sendInternalError(res);
@@ -323,6 +336,65 @@ export async function restoreProduct(req: Request, res: Response) {
             return sendError(res, 404, "NOT_FOUND", error.message);
         }
         console.error('Error restoring product', error);
+        return sendInternalError(res);
+    }
+}
+
+
+export const STOCK_REASONS = ["restock", "return", "damage", "shrinkage", "correction"] as const;
+const MAX_STOCK_DELTA = 100_000;
+
+export async function adjustProductStock(req: Request, res: Response) {
+    const productId = Number(req.params.id);
+    if (!isPositiveInteger(productId)) {
+        return sendError(res, 400, "VALIDATION_FAILED", "Product ID must be a positive integer.");
+    }
+    const { delta, reason } = req.body ?? {};
+    if (!Number.isInteger(delta) || delta === 0 || Math.abs(delta) > MAX_STOCK_DELTA) {
+        return sendError(res, 400, "INVALID_DELTA", `delta must be a whole number other than 0, up to ${MAX_STOCK_DELTA} either way.`);
+    }
+    if (typeof reason !== "string" || !(STOCK_REASONS as readonly string[]).includes(reason)) {
+        return sendError(res, 400, "VALIDATION_FAILED", `reason must be one of: ${STOCK_REASONS.join(", ")}.`, { fields: { reason: "Choose a reason." } });
+    }
+    try {
+        const product = await adminRepo.adjustProductStock(delta, reason, productId, req.user!.userId);
+        if (!product) return sendError(res, 404, "NOT_FOUND", "Product not found.");
+        return res.status(200).json({ product });
+    } catch (error) {
+        if (error instanceof adminRepo.StockBelowZeroError) {
+            return sendError(res, 422, "STOCK_BELOW_ZERO", `Only ${error.current} in stock. You can remove at most ${error.current}.`, { current: error.current });
+        }
+        console.error("Error adjusting stock:", error);
+        return sendInternalError(res);
+    }
+}
+
+const AUDIT_KINDS = ["price", "stock", "status", "archive", "catalogue"] as const;
+
+export async function listAuditLogs(req: Request, res: Response) {
+    const pagination = getPagination(req.query);
+    if (!pagination) return sendError(res, 400, "VALIDATION_FAILED", "page and limit must be positive integers; limit cannot exceed 50.");
+    const kind = req.query.kind;
+    if (kind !== undefined && !(AUDIT_KINDS as readonly unknown[]).includes(kind)) {
+        return sendError(res, 400, "VALIDATION_FAILED", `kind must be one of: ${AUDIT_KINDS.join(", ")}.`);
+    }
+    const adminId = req.query.admin_id === undefined ? undefined : Number(req.query.admin_id);
+    if (adminId !== undefined && !isPositiveInteger(adminId)) {
+        return sendError(res, 400, "VALIDATION_FAILED", "admin_id must be a positive integer.");
+    }
+    if (req.query.q !== undefined && typeof req.query.q !== "string") {
+        return sendError(res, 400, "VALIDATION_FAILED", "q must be a string.");
+    }
+    try {
+        const result = await adminRepo.listAuditLogs({
+            ...pagination, kind: kind as adminRepo.AuditKind | undefined, adminId,
+            search: typeof req.query.q === "string" ? req.query.q.trim() || undefined : undefined,
+        });
+        return res.status(200).json(pageResult("entries", result.rows, result.total, pagination.page, pagination.limit, {
+            kind_counts: result.kindCounts, admins: result.admins,
+        }));
+    } catch (error) {
+        console.error("Error listing audit log:", error);
         return sendInternalError(res);
     }
 }
