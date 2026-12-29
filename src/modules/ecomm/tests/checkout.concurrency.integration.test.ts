@@ -260,6 +260,87 @@ describe("Checkout concurrency and idempotency", () => {
     expect(cartItem.rows).toHaveLength(1);
   });
 
+  async function cartWith(fixture: Awaited<ReturnType<typeof createEcommTestFixture>>, lines: { productId: number; quantity: number }[]) {
+    const cart = await pool.query("INSERT INTO carts (user_id) VALUES ($1) RETURNING id", [fixture.userId]);
+    for (const line of lines) {
+      await pool.query("INSERT INTO cart_items (cart_id, product_id, quantity) VALUES ($1, $2, $3)", [
+        cart.rows[0].id,
+        line.productId,
+        line.quantity,
+      ]);
+    }
+  }
+
+  const place = (token: string, body: Record<string, unknown>) =>
+    request(app)
+      .post("/api/orders/checkout")
+      .set("Authorization", `Bearer ${token}`)
+      .set("Idempotency-Key", randomUUID())
+      .send({ shipping_address: shippingAddress, ...body });
+
+  it("reports every failing line at once as STOCK_CONFLICT and changes nothing", async () => {
+    const fixture = await createEcommTestFixture();
+    fixtures.push(fixture);
+    const short = await fixture.createProduct({ name: "Conflict short", priceCents: 1000, stockQuantity: 1 });
+    const gone = await fixture.createProduct({ name: "Conflict gone", priceCents: 1000, stockQuantity: 0 });
+    const fine = await fixture.createProduct({ name: "Conflict fine", priceCents: 1000, stockQuantity: 5 });
+    await cartWith(fixture, [
+      { productId: short, quantity: 2 },
+      { productId: gone, quantity: 1 },
+      { productId: fine, quantity: 1 },
+    ]);
+
+    const response = await place(fixture.token, {});
+
+    expect(response.status).toBe(409);
+    expect(response.body.code).toBe("STOCK_CONFLICT");
+    expect(response.body.details.conflicts).toEqual([
+      { product_id: short, name: "Conflict short", requested: 2, available: 1, reason: "insufficient" },
+      { product_id: gone, name: "Conflict gone", requested: 1, available: 0, reason: "sold_out" },
+    ]);
+    const stock = await pool.query("SELECT stock_quantity FROM products WHERE id = $1", [fine]);
+    expect(stock.rows[0].stock_quantity).toBe(5);
+    expect(mocks.stripe.paymentIntents.create).not.toHaveBeenCalled();
+  });
+
+  it("rejects a checkout whose expected total no longer matches, and accepts a matching one", async () => {
+    const fixture = await createEcommTestFixture();
+    fixtures.push(fixture);
+    const productId = await fixture.createProduct({ name: "Repriced", priceCents: 1000, stockQuantity: 5 });
+    await cartWith(fixture, [{ productId, quantity: 2 }]);
+    await pool.query("UPDATE products SET price_cents = 1100 WHERE id = $1", [productId]);
+
+    const stale = await place(fixture.token, { expected_total_cents: 2000 });
+    expect(stale.status).toBe(409);
+    expect(stale.body).toMatchObject({ code: "TOTAL_CHANGED", details: { was: 2000, now: 2200 } });
+    expect(mocks.stripe.paymentIntents.create).not.toHaveBeenCalled();
+    const untouched = await pool.query("SELECT stock_quantity FROM products WHERE id = $1", [productId]);
+    expect(untouched.rows[0].stock_quantity).toBe(5);
+
+    const current = await place(fixture.token, { expected_total_cents: 2200 });
+    expect(current.status).toBe(201);
+    expect(current.body.totalAmountCents).toBe(2200);
+
+    const invalid = await place(fixture.token, { expected_total_cents: "22.00" });
+    expect(invalid.status).toBe(400);
+    expect(invalid.body.code).toBe("VALIDATION_FAILED");
+  });
+
+  it("does not let a staff account place an order", async () => {
+    const fixture = await createEcommTestFixture();
+    fixtures.push(fixture);
+    const productId = await fixture.createProduct({ stockQuantity: 3 });
+    await cartWith(fixture, [{ productId, quantity: 1 }]);
+    const staffToken = signAccessToken({ userId: fixture.userId, role: "admin" });
+
+    const response = await place(staffToken, {});
+
+    expect(response.status).toBe(403);
+    expect(response.body.code).toBe("FORBIDDEN");
+    const stock = await pool.query("SELECT stock_quantity FROM products WHERE id = $1", [productId]);
+    expect(stock.rows[0].stock_quantity).toBe(3);
+  });
+
   it("requires a valid shipping address before reserving inventory or contacting Stripe", async () => {
     const fixture = await createEcommTestFixture();
     fixtures.push(fixture);

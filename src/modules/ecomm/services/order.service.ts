@@ -43,7 +43,8 @@ async function cancelOrRetrievePaymentIntent(
 export async function processCheckout(
   userId: number,
   idempotencyKey: string,
-  shippingAddress: ShippingAddress
+  shippingAddress: ShippingAddress,
+  expectedTotalCents?: number
 ): Promise<CheckoutResponse> {
   const redisKey = `idempotency:checkout:${userId}:${idempotencyKey}`;
 
@@ -95,7 +96,8 @@ export async function processCheckout(
     const pendingOrder = await ordersRepo.createPendingOrderFromCart(
       userId,
       shippingAddress,
-      stripeIdempotencyKey
+      stripeIdempotencyKey,
+      expectedTotalCents
     );
     orderId = pendingOrder.orderId;
 

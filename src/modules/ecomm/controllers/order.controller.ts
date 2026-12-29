@@ -46,8 +46,16 @@ export async function checkout(req: Request, res: Response) {
     return sendError(res, 400, 'VALIDATION_FAILED', 'shipping_address must include recipient_name, address_line_1, city, region, postal_code, and a two-letter country code.');
   }
 
+  const expected = req.body?.expected_total_cents;
+  if (expected !== undefined && (!Number.isInteger(expected) || expected < 0)) {
+    return sendError(res, 400, 'VALIDATION_FAILED', 'expected_total_cents must be a non-negative integer.');
+  }
+  if (req.user!.role === 'admin') {
+    return sendError(res, 403, 'FORBIDDEN', 'Staff accounts cannot place orders.');
+  }
+
   try {
-    const result = await ordersService.processCheckout(userId, idempotencyKey, shippingAddress);
+    const result = await ordersService.processCheckout(userId, idempotencyKey, shippingAddress, expected);
     return res.status(201).json(result);
   } catch (error) {
     if (error instanceof CheckoutError) {

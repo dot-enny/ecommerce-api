@@ -25,6 +25,14 @@ export class CheckoutError extends Error {
   }
 }
 
+export interface StockConflict {
+  product_id: number;
+  name: string;
+  requested: number;
+  available: number;
+  reason: 'archived' | 'sold_out' | 'insufficient';
+}
+
 export interface PendingOrderResult {
   orderId: number;
   totalAmountCents: number;
@@ -38,7 +46,8 @@ export interface PendingOrderResult {
 export async function createPendingOrderFromCart(
   userId: number,
   shippingAddress: ShippingAddress,
-  stripeIdempotencyKey: string
+  stripeIdempotencyKey: string,
+  expectedTotalCents?: number
 ): Promise<PendingOrderResult> {
   const client = await pool.connect();
 
@@ -70,27 +79,53 @@ export async function createPendingOrderFromCart(
       throw new CheckoutError('Your cart is empty.', 400, 'CART_EMPTY');
     }
 
-    // Validate stock and product availability before mutating anything
+    // Validate stock and product availability before mutating anything. Every
+    // failing line is reported at once so the client can fix them in one go.
     let totalAmountCents = 0;
+    const conflicts: (StockConflict & { message: string })[] = [];
 
     for (const item of items) {
       if (!item.is_active) {
-        throw new CheckoutError(
-          `Product "${item.product_name}" is no longer available.`,
-          409,
-          'PRODUCT_UNAVAILABLE'
-        );
-      }
-
-      if (item.stock_quantity < item.quantity) {
-        throw new CheckoutError(
-          `Insufficient stock for "${item.product_name}". Requested: ${item.quantity}, Available: ${item.stock_quantity}.`,
-          409,
-          'EXCEEDS_STOCK'
-        );
+        conflicts.push({
+          product_id: item.product_id,
+          name: item.product_name,
+          requested: item.quantity,
+          available: 0,
+          reason: 'archived',
+          message: `Product "${item.product_name}" is no longer available.`,
+        });
+      } else if (item.stock_quantity < item.quantity) {
+        conflicts.push({
+          product_id: item.product_id,
+          name: item.product_name,
+          requested: item.quantity,
+          available: item.stock_quantity,
+          reason: item.stock_quantity === 0 ? 'sold_out' : 'insufficient',
+          message: `Insufficient stock for "${item.product_name}". Requested: ${item.quantity}, Available: ${item.stock_quantity}.`,
+        });
       }
 
       totalAmountCents += item.price_cents * item.quantity;
+    }
+
+    if (conflicts.length > 0) {
+      throw new CheckoutError(
+        conflicts[0].message,
+        409,
+        'STOCK_CONFLICT',
+        { conflicts: conflicts.map(({ message: _message, ...conflict }) => conflict) }
+      );
+    }
+
+    // The shopper confirms the total they were shown. Prices are read under the
+    // row locks above, so this comparison cannot race with a price change.
+    if (expectedTotalCents !== undefined && expectedTotalCents !== totalAmountCents) {
+      throw new CheckoutError(
+        'The total changed since you last saw it.',
+        409,
+        'TOTAL_CHANGED',
+        { was: expectedTotalCents, now: totalAmountCents }
+      );
     }
 
     // Create the pending order record
