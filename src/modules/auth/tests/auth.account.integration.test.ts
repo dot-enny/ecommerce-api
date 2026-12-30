@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, vi, describe, expect, it } from "vitest";
 import request from "supertest";
 import app from "../../../app.js";
@@ -30,11 +31,12 @@ describe("Authentication: staff sign-in, throttle, profile and password", () => 
             await vi.waitFor(()=>expect(send).toHaveBeenCalledOnce());
             const text = JSON.parse(String(send.mock.calls[0][1]?.body)).text;
             const token = text.match(/#([a-f0-9]{64})/)[1];
-            const reset = () => request(app).post("/api/auth/reset-password").send({token,password:"New-password-123"});
+            const replacement = randomUUID();
+            const reset = () => request(app).post("/api/auth/reset-password").send({token,password:replacement});
             expect((await reset()).status).toBe(204);
             expect((await reset()).status).toBe(400);
             expect((await request(app).post("/api/auth/refresh").set("Cookie",getRefreshCookie(before))).status).toBe(401);
-            expect((await request(app).post("/api/auth/login").send({...user,password:"New-password-123"})).status).toBe(200);
+            expect((await request(app).post("/api/auth/login").send({...user,password:replacement})).status).toBe(200);
         } finally {send.mockRestore(); vi.unstubAllEnvs();}
     });
     afterEach(async () => {
@@ -67,7 +69,7 @@ describe("Authentication: staff sign-in, throttle, profile and password", () => 
 
     it("counts down, then pauses sign-in for that email after five wrong passwords", async () => {
         const user = await newUser();
-        const wrong = () => request(app).post("/api/auth/login").send({ email: user.email, password: "definitely-wrong" });
+        const wrong = () => request(app).post("/api/auth/login").send({ email: user.email, password: randomUUID() });
 
         const first = await wrong();
         expect(first.status).toBe(401);
@@ -94,7 +96,7 @@ describe("Authentication: staff sign-in, throttle, profile and password", () => 
 
     it("clears the failure count after a successful sign-in", async () => {
         const user = await newUser();
-        const wrong = () => request(app).post("/api/auth/login").send({ email: user.email, password: "definitely-wrong" });
+        const wrong = () => request(app).post("/api/auth/login").send({ email: user.email, password: randomUUID() });
         await wrong();
         await wrong();
         expect((await request(app).post("/api/auth/login").send(user)).status).toBe(200);
@@ -135,10 +137,10 @@ describe("Authentication: staff sign-in, throttle, profile and password", () => 
         const cookieA = getRefreshCookie(deviceA);
         const cookieB = getRefreshCookie(deviceB);
         const auth = { Authorization: `Bearer ${deviceA.body.accessToken}` };
-        const next = "A-Brand-New-Passphrase-42";
+        const next = randomUUID();
 
         const wrongCurrent = await request(app).put("/api/auth/password").set(auth).set("Cookie", cookieA)
-            .send({ current_password: "not-it-at-all", new_password: next });
+            .send({ current_password: randomUUID(), new_password: next });
         expect(wrongCurrent.status).toBe(422);
         expect(wrongCurrent.body.code).toBe("CURRENT_PASSWORD_INCORRECT");
 

@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { Response } from "supertest";
 import { pool } from "../../../db";
 
@@ -17,7 +18,7 @@ export function getRefreshCookie(response: Response): string {
 export function createTestUser() {
     return {
         email: `test-${Date.now()}-${Math.random().toString(16).slice(2)}@example.com`,
-        password: "StrongPassword123!",
+        password: randomUUID(),
         name: "Test Shopper",
     };
 }
