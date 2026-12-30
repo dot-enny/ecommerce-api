@@ -112,10 +112,8 @@ export async function processCheckout(
           orderId: String(orderId),
           userId: String(userId),
         },
-        automatic_payment_methods: {
-          enabled: true,
-          allow_redirects: 'never',
-        },
+        // Match the deferred Payment Element's allowedPaymentMethodTypes.
+        allowed_payment_method_types: ['card'],
       },
       {
         idempotencyKey: stripeIdempotencyKey,
@@ -312,10 +310,7 @@ export async function expirePendingOrders() {
               orderId: String(order.id),
               userId: String(order.user_id),
             },
-            automatic_payment_methods: {
-              enabled: true,
-              allow_redirects: "never",
-            },
+            allowed_payment_method_types: ["card"],
           },
           { idempotencyKey: order.stripe_idempotency_key }
         );

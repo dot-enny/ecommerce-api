@@ -59,6 +59,18 @@ describe("order payment lifecycle", () => {
     mocks.orders.findExpiredPendingOrders.mockResolvedValue([]);
   });
 
+  it("matches the storefront's card-only Stripe Payment Element", async () => {
+    mocks.stripe.paymentIntents.create.mockResolvedValue({
+      id: "pi_card",
+      client_secret: "secret_card",
+      status: "requires_payment_method",
+    });
+    await processCheckout(7, "card-only", testShippingAddress);
+    const [params] = mocks.stripe.paymentIntents.create.mock.calls[0];
+    expect(params.allowed_payment_method_types).toEqual(["card"]);
+    expect(params).not.toHaveProperty("automatic_payment_methods");
+  });
+
   it("cancels the Stripe intent before releasing reserved stock on checkout compensation", async () => {
     mocks.stripe.paymentIntents.create.mockResolvedValue({
       id: "pi_checkout",
@@ -223,6 +235,7 @@ describe("order payment lifecycle", () => {
         amount: 2500,
         currency: "usd",
         metadata: { orderId: "41", userId: "7" },
+        allowed_payment_method_types: ["card"],
       }),
       { idempotencyKey: "persisted-stripe-key" }
     );
