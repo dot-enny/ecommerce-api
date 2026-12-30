@@ -1,5 +1,7 @@
 # Plinth commerce API
 
+Keep real configuration in ignored `.env` files. The tracked `.env.example` contains only placeholders. For a fresh checkout with no other Git hooks, enable the staged configuration check with `git config --local core.hooksPath .githooks`. If you already use hooks, add `node scripts/check-env.cjs` to the existing pre-commit hook. The check reads the staged snapshot and reports no values.
+
 [Storefront](https://github.com/dot-enny/plinth-client) · [Deployment guide](DEPLOYMENT.md) · [Demo walkthrough](DEMO.md)
 
 The portfolio mode supports temporary visitor stores, test payments and editable staff workflows. The development commands below use a different fixture with local-only passwords. Use the deployment guide for a hosted database.
