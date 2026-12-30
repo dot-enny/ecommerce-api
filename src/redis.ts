@@ -1,7 +1,9 @@
 import { Redis } from 'ioredis';
 import 'dotenv/config';
 
-export const redis = new Redis({
+export const redis = process.env.REDIS_URL
+ ? new Redis(process.env.REDIS_URL, { maxRetriesPerRequest: 3 })
+ : new Redis({
   host: process.env.REDIS_HOST || 'localhost',
   port: Number(process.env.REDIS_PORT) || 6379,
   maxRetriesPerRequest: 3,

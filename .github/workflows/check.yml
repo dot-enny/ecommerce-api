@@ -1,0 +1,35 @@
+name: API checks
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: ecomm_test_user
+          POSTGRES_PASSWORD: ecomm_test_password
+          POSTGRES_DB: ecomm_test_db
+        ports: ["5433:5432"]
+        options: --health-cmd "pg_isready -U ecomm_test_user -d ecomm_test_db" --health-interval 5s --health-timeout 5s --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports: ["6379:6379"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: 24, cache: npm}
+      - run: npm ci
+      - run: npm run build
+      - run: npm test -- --no-file-parallelism
+      - run: |
+          psql postgresql://ecomm_test_user:ecomm_test_password@localhost:5433/ecomm_test_db -c 'CREATE DATABASE plinth_demo'
+          npm run seed:portfolio
+          npm run test:demo
+        env:
+          ACCESS_TOKEN_SECRET: ci-only
+          DEMO_MODE: 'true'
+          PLINTH_ASSET_BASE: http://localhost:3001
+          DATABASE_URL: postgresql://ecomm_test_user:ecomm_test_password@localhost:5433/plinth_demo

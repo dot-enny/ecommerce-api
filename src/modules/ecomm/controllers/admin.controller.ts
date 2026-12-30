@@ -1,7 +1,7 @@
 import { sendError, sendInternalError } from "../../../lib/http-error.js";
 import { Request, Response } from 'express';
 import { createCategoryService, createProductService, InvalidOrderTransitionError, OrderNotFoundError, ProductNotFoundError, removeProductService, restoreProductService, updateOrderStatusService, updateProductService, updateProductStockService } from '../services/admin.service';
-import { isHttpUrl, isNonNegativeInteger, isPositiveInteger } from '../utils';
+import { generateSlug, isHttpUrl, isNonNegativeInteger, isPositiveInteger } from '../utils';
 import { isAdminOrderStatus } from '../admin.types';
 import type { CreateProductInput, OrderStatus, UpdateProductInput } from '../admin.types';
 import * as adminRepo from '../repositories/admin.repository.js';
@@ -397,4 +397,25 @@ export async function listAuditLogs(req: Request, res: Response) {
         console.error("Error listing audit log:", error);
         return sendInternalError(res);
     }
+}
+
+export async function reviseCategory(req:Request,res:Response) {
+  const id = Number(req.params.id);
+  const name = typeof req.body?.category_name === "string" ? req.body.category_name.trim() : "";
+  const change = req.method === "DELETE" ? null : {name,slug:generateSlug(name)};
+  if (!isPositiveInteger(id) || (change && !change.slug)) return sendError(res,400,"VALIDATION_FAILED","Invalid category.");
+  try {
+    const category = await adminRepo.reviseCategory(id,req.user!.userId,change);
+    if (!category) return sendError(res,404,"NOT_FOUND","Category not found.");
+    return res.json({category});
+  } catch(error) {
+    const code = (error as {code?:string}).code;
+    if (code === "23505") return sendError(res,409,"SLUG_TAKEN","Category already exists.");
+    if (code === "23503") return sendError(res,409,"IN_USE","Move all products, including archived ones, before deleting.");
+    return sendInternalError(res);
+  }
+}
+
+export async function overview(_req:Request,res:Response) {
+  res.json(await adminRepo.getOverview());
 }

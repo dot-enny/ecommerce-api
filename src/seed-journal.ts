@@ -1,8 +1,8 @@
 /**
- * Development seed for the Plinth "Journal" storefront.
+ * Development and isolated portfolio seed for the Plinth "Journal" storefront.
  *
  * Loads src/seed/journal-seed-data.json (the design handoff's demo data) into the
- * database named by DATABASE_URL. Safe to run repeatedly: rows are upserted by a
+ * database named by DATABASE_URL. Development only upserts records by a
  * stable key (category slug, product id, user email, order id, audit id).
  *
  * Demo sign-ins (development only, never shown in the UI):
@@ -13,14 +13,17 @@
  * PLINTH_ASSET_BASE to the storefront origin (default http://localhost:3001).
  */
 import 'dotenv/config';
-import { readFileSync } from 'node:fs';
-import path from 'node:path';
+import journal from './seed/journal-seed-data.json';
 import { randomBytes } from 'node:crypto';
 import type { PoolClient } from 'pg';
-import { initDb, pool } from './db.js';
+import { initDb, pool, schema } from './db.js';
 import { hashPassword } from './modules/auth/auth.utils.js';
 
-if (process.env.NODE_ENV === 'production') {
+const portfolio = process.argv.includes('--portfolio');
+if (portfolio && (process.env.DEMO_MODE !== 'true' || !process.env.PLINTH_ASSET_BASE)) {
+  throw new Error('Portfolio seed requires DEMO_MODE=true and PLINTH_ASSET_BASE.');
+}
+if (!portfolio && process.env.NODE_ENV === 'production') {
   console.error('seed-journal refuses to run with NODE_ENV=production.');
   process.exit(1);
 }
@@ -49,9 +52,7 @@ type SeedData = {
   }[];
 };
 
-const data = JSON.parse(
-  readFileSync(path.join(__dirname, 'seed', 'journal-seed-data.json'), 'utf8')
-) as SeedData;
+const data = journal as SeedData;
 
 const ASSET_BASE = (process.env.PLINTH_ASSET_BASE ?? 'http://localhost:3001').replace(/\/$/, '');
 
@@ -68,7 +69,7 @@ const toDate = (ms: number) => new Date(ms).toISOString();
 
 async function upsertUser(client: PoolClient, email: string, name: string, role: string, password?: string) {
   // Accounts without a demo password get an unguessable one: they exist for history only.
-  const hash = await hashPassword(password ?? randomBytes(24).toString('hex'));
+  const hash = portfolio ? "disabled" : await hashPassword(password ?? randomBytes(24).toString('hex'));
   const { rows: [row] } = await client.query(
     `INSERT INTO users (email, name, password_hash, role)
      VALUES ($1, $2, $3, $4)
@@ -108,11 +109,25 @@ function auditRow(entry: SeedData['audit'][number]) {
 }
 
 async function seed() {
+  if (portfolio) {
+    const origin = new URL(ASSET_BASE);
+    if (origin.protocol !== "https:" && !["localhost","127.0.0.1"].includes(origin.hostname)) {
+      throw new Error("Portfolio images require an HTTPS base URL.");
+    }
+  }
   await initDb();
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
 
+    if (portfolio) {
+      // Only bootstrap a fresh public store. Never overwrite an existing catalogue.
+      await client.query("LOCK TABLE users, products, categories, orders IN EXCLUSIVE MODE");
+      const existing = await client.query("SELECT 1 FROM users UNION ALL SELECT 1 FROM products UNION ALL SELECT 1 FROM categories UNION ALL SELECT 1 FROM orders LIMIT 1");
+      if (existing.rowCount) throw new Error("Portfolio seed requires a fresh, empty database.");
+      await client.query("CREATE SCHEMA plinth_fixture; SET LOCAL search_path TO plinth_fixture");
+      await client.query(schema);
+    }
     const categoryIds = new Map<string, number>();
     for (const category of data.categories) {
       const { rows: [row] } = await client.query(
@@ -139,6 +154,12 @@ async function seed() {
       );
     }
 
+    if (portfolio) {
+      await client.query(`INSERT INTO public.categories SELECT * FROM categories;
+        INSERT INTO public.products SELECT * FROM products;
+        SELECT setval('public.categories_id_seq', (SELECT max(id) FROM categories));
+        SELECT setval('public.products_id_seq', (SELECT max(id) FROM products));`);
+    }
     const userIds = new Map<string, number>();
     for (const [key, user] of Object.entries(data.users)) {
       userIds.set(key, await upsertUser(client, user.email, user.name, 'customer', SHOPPER_PASSWORDS[user.email]));
@@ -162,7 +183,8 @@ async function seed() {
       }
     }
 
-    for (const order of data.orders) {
+    const orders = portfolio ? data.orders.filter(order => order.status !== "pending") : data.orders;
+    for (const order of orders) {
       const orderId = numericId(order.id);
       const a = order.shipping_address;
       const shipping = {
@@ -217,7 +239,7 @@ async function seed() {
     await client.query('COMMIT');
     console.log(
       `Journal seed loaded: ${data.categories.length} categories, ${data.products.length} products, ` +
-      `${userIds.size} users, ${data.orders.length} orders, ${data.audit.length} audit entries.`
+      `${userIds.size} users, ${orders.length} orders, ${data.audit.length} audit entries.`
     );
   } catch (error) {
     await client.query('ROLLBACK');

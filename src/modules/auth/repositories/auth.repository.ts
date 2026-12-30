@@ -134,7 +134,7 @@ export const fetchPasswordHash = async (userId: number): Promise<string | null> 
 }
 
 export const updatePasswordHash = async (userId: number, passwordHash: string) => {
-    await pool.query('UPDATE users SET password_hash = $2 WHERE id = $1', [userId, passwordHash]);
+    await pool.query("WITH removed AS (DELETE FROM password_resets WHERE user_id=$1) UPDATE users SET password_hash = $2 WHERE id = $1", [userId,passwordHash]);
 }
 
 /**

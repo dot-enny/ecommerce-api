@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, vi, describe, expect, it } from "vitest";
 import request from "supertest";
 import app from "../../../app.js";
 import { initDb, pool } from "../../../db.js";
@@ -17,6 +17,26 @@ describe("Authentication: staff sign-in, throttle, profile and password", () => 
     };
 
     beforeAll(() => initDb());
+
+    it("sends a one-time recovery link, changes the password and revokes refresh tokens", async () => {
+        const user = await newUser();
+        const before = await request(app).post("/api/auth/login").send(user);
+        vi.stubEnv("RESEND_API_KEY","test");
+        vi.stubEnv("RESET_FROM","test@example.org");
+        const send = vi.spyOn(globalThis,"fetch").mockResolvedValue(new Response("{}"));
+        try {
+            const start = await request(app).post("/api/auth/forgot-password").send({email:user.email});
+            expect(start.status).toBe(202);
+            await vi.waitFor(()=>expect(send).toHaveBeenCalledOnce());
+            const text = JSON.parse(String(send.mock.calls[0][1]?.body)).text;
+            const token = text.match(/#([a-f0-9]{64})/)[1];
+            const reset = () => request(app).post("/api/auth/reset-password").send({token,password:"New-password-123"});
+            expect((await reset()).status).toBe(204);
+            expect((await reset()).status).toBe(400);
+            expect((await request(app).post("/api/auth/refresh").set("Cookie",getRefreshCookie(before))).status).toBe(401);
+            expect((await request(app).post("/api/auth/login").send({...user,password:"New-password-123"})).status).toBe(200);
+        } finally {send.mockRestore(); vi.unstubAllEnvs();}
+    });
     afterEach(async () => {
         for (const email of emails) {
             const keys = await redis.keys(`login-fail:${email.toLowerCase()}:*`);

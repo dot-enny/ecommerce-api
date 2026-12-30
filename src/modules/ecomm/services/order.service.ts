@@ -1,3 +1,4 @@
+import { scopedKey, currentDemo } from "../../../scope.js";
 import Stripe from 'stripe';
 import { randomUUID } from "node:crypto";
 import { stripe } from '../../../lib/stripe';
@@ -46,7 +47,7 @@ export async function processCheckout(
   shippingAddress: ShippingAddress,
   expectedTotalCents?: number
 ): Promise<CheckoutResponse> {
-  const redisKey = `idempotency:checkout:${userId}:${idempotencyKey}`;
+  const redisKey = scopedKey(`idempotency:checkout:${userId}:${idempotencyKey}`);
 
   // 1. Atomic check-and-set: only succeeds if the key does NOT already exist
   const acquired = await redis.set(
@@ -107,6 +108,7 @@ export async function processCheckout(
         amount: pendingOrder.totalAmountCents,
         currency: 'usd',
         metadata: {
+          ...(currentDemo() ? { demo: currentDemo()! } : {}),
           orderId: String(orderId),
           userId: String(userId),
         },
@@ -306,6 +308,7 @@ export async function expirePendingOrders() {
             amount: order.total_amount_cents,
             currency: "usd",
             metadata: {
+              ...(currentDemo() ? { demo: currentDemo()! } : {}),
               orderId: String(order.id),
               userId: String(order.user_id),
             },

@@ -8,5 +8,8 @@ if (new URL(testDatabaseUrl).pathname !== "/ecomm_test_db") {
 }
 
 process.env.DATABASE_URL = testDatabaseUrl;
+process.env.REDIS_URL = process.env.TEST_REDIS_URL ?? "";
+process.env.FRONTEND_ORIGINS = "http://localhost:3001";
+process.env.DEMO_MODE = "false";
 process.env.STRIPE_SECRET_KEY ??= "sk_test_unit_test_key";
 process.env.STRIPE_WEBHOOK_SECRET ??= "whsec_unit_test_secret";

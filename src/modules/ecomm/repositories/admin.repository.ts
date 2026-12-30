@@ -649,3 +649,35 @@ const LABEL_SQL = `COALESCE(
         CASE WHEN a.entity_type = 'order' THEN 'Order for ' || COALESCE(NULLIF(ou.name, ''), ou.email) END,
         a.old_value->>'name', a.new_value->>'name', a.entity_type || ' ' || a.entity_id
     )`;
+
+export async function reviseCategory(id:number,adminId:number,change:{name:string;slug:string}|null) {
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const before = await client.query("SELECT * FROM categories WHERE id=$1 FOR UPDATE",[id]);
+    if (!before.rowCount) {
+      await client.query("ROLLBACK");
+      return null;
+    }
+    const result = change
+      ? await client.query("UPDATE categories SET name=$2,slug=$3 WHERE id=$1 RETURNING *",[id,change.name,change.slug])
+      : await client.query("DELETE FROM categories WHERE id=$1 RETURNING *",[id]);
+    await insertAdminAuditLog(client,adminId,change ? "category.renamed":"category.deleted","category",id,before.rows[0],change);
+    await client.query("COMMIT");
+    return result.rows[0];
+  } catch(e) {
+    await client.query("ROLLBACK");
+    throw e;
+  } finally { client.release(); }
+}
+
+export async function getOverview() {
+  const result = await pool.query(`SELECT
+    COUNT(*) FILTER (WHERE status='paid')::int AS ready,
+    COUNT(*) FILTER (WHERE status='shipped')::int AS shipped,
+    COUNT(*) FILTER (WHERE status='delivered')::int AS delivered,
+    COALESCE(SUM(total_amount_cents) FILTER (WHERE status IN ('paid','shipped','delivered')),0)::float8 AS sales,
+    (SELECT count(*)::int FROM products WHERE deleted_at IS NULL AND stock_quantity <= 5) AS low
+    FROM orders`);
+  return result.rows[0];
+}

@@ -1,3 +1,4 @@
+import { stripe } from "../../../lib/stripe.js";
 import { Request, Response } from 'express';
 import * as ordersService from '../services/order.service';
 import { CheckoutError } from '../repositories/order.repository.js';
@@ -117,5 +118,26 @@ export async function cancelOrder(req: Request, res: Response) {
     }
     console.error('Error cancelling order:', error);
     return sendInternalError(res);
+  }
+}
+
+export async function resumePayment(req: Request, res: Response) {
+  const id = Number(req.params.orderId);
+  if (!isPositiveInteger(id)) return sendError(res,400,"VALIDATION_FAILED","Invalid order ID.");
+  try {
+    const order = await ordersService.getUserOrder(id,req.user!.userId);
+    if (order.status !== "pending" || !order.payment_intent_id) {
+      return sendError(res,409,"PAYMENT_UNAVAILABLE","This order is not awaiting payment.");
+    }
+    const intent = await stripe.paymentIntents.retrieve(order.payment_intent_id);
+    if (!intent.client_secret || intent.amount !== order.total_amount_cents || intent.currency !== "usd" ||
+      !["requires_payment_method","requires_confirmation","requires_action"].includes(intent.status)) {
+      return sendError(res,409,"PAYMENT_UNAVAILABLE","Check the latest payment status before trying again.");
+    }
+    res.set("Cache-Control","private, no-store");
+    return res.json({ clientSecret:intent.client_secret });
+  } catch(error) {
+    if (error instanceof CheckoutError) return sendError(res,error.statusCode,error.code,error.message);
+    return sendError(res,502,"PAYMENT_UNAVAILABLE","Payment is temporarily unavailable.");
   }
 }

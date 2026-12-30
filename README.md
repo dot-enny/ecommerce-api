@@ -1,6 +1,10 @@
-# E-Commerce Backend API
+# Plinth commerce API
 
-A production-grade RESTful E-Commerce API built with **Express**, **TypeScript**, **PostgreSQL**, **Redis**, and **Stripe**. Designed around a modular monolith architecture with raw SQL queries, pessimistic row-level locking, atomic idempotency keys, and asynchronous webhook reconciliation.
+[Storefront](https://github.com/dot-enny/plinth-client) · [Deployment guide](DEPLOYMENT.md) · [Demo walkthrough](DEMO.md)
+
+The portfolio mode supports temporary visitor stores, test payments and editable staff workflows. The development commands below use a different fixture with local-only passwords. Use the deployment guide for a hosted database.
+
+A RESTful E-Commerce API built with **Express**, **TypeScript**, **PostgreSQL**, **Redis**, and **Stripe**. Designed around a modular monolith architecture with raw SQL queries, pessimistic row-level locking, atomic idempotency keys, and asynchronous webhook reconciliation.
 
 ---
 
@@ -53,15 +57,15 @@ A production-grade RESTful E-Commerce API built with **Express**, **TypeScript**
 
 ### Prerequisites
 
-* Node.js (v20+)
+* Node.js 24
 * Docker & Docker Compose
 * Stripe Test Mode account
 
 ### 1. Clone & Install Dependencies
 
 ```bash
-git clone [https://github.com/](https://github.com/)<your-username>/<your-repo-name>.git
-cd <your-repo-name>
+git clone https://github.com/dot-enny/ecommerce-api.git e-commerce_api
+cd e-commerce_api
 npm install
 ```
 
@@ -95,7 +99,7 @@ Get-Content migrations\003_journal_storefront.sql | docker exec -i ecomm_postgre
 
 `003` adds `users.name`. Registration now requires a name, and login, refresh responses and `/api/profile` return it.
 
-Set `FRONTEND_ORIGINS` to a comma-separated allowlist of exact browser origins. Production startup requires it. The development default is `http://localhost:5173`.
+Set `FRONTEND_ORIGINS` to a comma-separated allowlist of exact browser origins. Production startup requires it. The development default is `http://localhost:3001`.
 
 Run the server, then seed sample categories and products from another terminal if desired:
 

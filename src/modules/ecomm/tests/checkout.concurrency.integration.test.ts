@@ -173,6 +173,21 @@ describe("Checkout concurrency and idempotency", () => {
       [fixture.userId]
     );
     expect(ordersResult.rows).toHaveLength(1);
+    const path = "/api/orders/"+first.body.orderId;
+    mocks.stripe.paymentIntents.retrieve.mockResolvedValue({
+      amount:30000,currency:"usd",client_secret:"resume_secret",status:"requires_payment_method"
+    });
+    const other = await createEcommTestFixture();
+    fixtures.push(other);
+    expect((await request(app).post(path+"/payment").set("Authorization","Bearer "+other.token)).status).toBe(404);
+    const resume = await request(app).post(path+"/payment").set("Authorization","Bearer "+fixture.token);
+    expect(resume.body).toEqual({clientSecret:"resume_secret"});
+    const intent = mocks.stripe.paymentIntents.retrieve.mock.calls[0][0];
+    mocks.stripe.paymentIntents.cancel.mockResolvedValue({id:intent,status:"canceled"});
+    const cancelled = await request(app).post(path+"/cancel").set("Authorization","Bearer "+fixture.token);
+    expect(cancelled.status).toBe(200);
+    expect((await request(app).post(path+"/payment").set("Authorization","Bearer "+fixture.token)).status).toBe(409);
+    expect((await pool.query("SELECT stock_quantity FROM products WHERE id=$1",[productId])).rows[0].stock_quantity).toBe(3);
   });
 
   it("exposes order history and keeps purchased names and shipping details as snapshots", async () => {

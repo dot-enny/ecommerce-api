@@ -1,8 +1,10 @@
+import { recovery } from "../recovery.js";
 import { Router } from "express";
 import { requireAuth } from "../auth.middleware.js";
 import { changePassword, login, logout, refresh, register } from "../controllers/auth.controller.js";
 
 const router = Router()
+router.use(recovery)
 
 router.post('/register', register)
 router.post('/login', login)

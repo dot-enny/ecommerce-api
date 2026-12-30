@@ -66,12 +66,12 @@ describe("Public catalog endpoints", () => {
   it("allows only configured browser origins for credentialed CORS", async () => {
     const allowed = await request(app)
       .get("/api/categories")
-      .set("Origin", "http://localhost:5173");
+      .set("Origin", "http://localhost:3001");
     const rejected = await request(app)
       .get("/api/categories")
       .set("Origin", "https://not-the-frontend.example");
 
-    expect(allowed.headers["access-control-allow-origin"]).toBe("http://localhost:5173");
+    expect(allowed.headers["access-control-allow-origin"]).toBe("http://localhost:3001");
     expect(allowed.headers["access-control-allow-credentials"]).toBe("true");
     expect(rejected.headers["access-control-allow-origin"]).toBeUndefined();
   });

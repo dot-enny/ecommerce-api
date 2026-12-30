@@ -1,14 +1,45 @@
 import 'dotenv/config';
 import pg from 'pg';
+import { currentDemo, schemaName } from './scope.js';
 
 const { Pool } = pg;
 
-export const pool = new Pool({
+export const publicPool = new Pool({
    connectionString: process.env.DATABASE_URL,
 });
 
-export async function initDb() {
-   const schema = `
+// Direct Postgres connections only. Every visitor pool has a fixed search path,
+// with no public fallback, including when a request uses a transaction.
+const stores = new Map<string, pg.Pool>();
+function activePool() {
+   const id = currentDemo();
+   if (!id) return publicPool;
+   let store = stores.get(id);
+   if (!store) {
+      const schema = schemaName(id);
+      store = new Pool({
+         connectionString: process.env.DATABASE_URL, max: 2, idleTimeoutMillis: 5000,
+         onConnect: async client => { await client.query(`SET search_path TO ${schema}`); }
+      });
+      stores.set(id, store);
+   }
+   return store;
+}
+export async function closeStore(id: string) {
+   const store = stores.get(id);
+   stores.delete(id);
+   await store?.end();
+}
+export const pool = {
+   query: (text: string, values?: unknown[]) => activePool().query(text, values),
+   connect: () => activePool().connect(),
+   end: async () => {
+      await Promise.all([...stores.keys()].map(closeStore));
+      await publicPool.end();
+   },
+};
+
+export const schema = `
       CREATE TABLE IF NOT EXISTS users (
          id SERIAL PRIMARY KEY,
          email VARCHAR(255) UNIQUE NOT NULL,
@@ -18,6 +49,11 @@ export async function initDb() {
          created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
       );
 
+      CREATE TABLE IF NOT EXISTS password_resets (
+         user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+         token_hash TEXT UNIQUE NOT NULL,
+         expires_at TIMESTAMPTZ NOT NULL
+      );
       CREATE TABLE IF NOT EXISTS refresh_tokens (
          id SERIAL PRIMARY KEY,
          user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
@@ -107,7 +143,17 @@ export async function initDb() {
       CREATE INDEX IF NOT EXISTS idx_order_items_order ON order_items(order_id);
       CREATE INDEX IF NOT EXISTS idx_audit_entity ON admin_audit_logs (entity_type, entity_id, created_at DESC);
   `;
-   await pool.query(schema);
+
+export async function initDb() {
+   await publicPool.query(schema);
+   if (process.env.DEMO_MODE === "true") {
+      await publicPool.query(`CREATE TABLE IF NOT EXISTS public.demo_stores (
+         id text PRIMARY KEY, expires_at timestamptz NOT NULL
+      ); CREATE TABLE IF NOT EXISTS public.demo_images (
+         store_id text REFERENCES public.demo_stores(id) ON DELETE CASCADE, asset text PRIMARY KEY,
+         slot integer NOT NULL, UNIQUE(store_id,slot)
+      )`);
+   }
    console.log('Postgres schema verified and ready.');
 }
 

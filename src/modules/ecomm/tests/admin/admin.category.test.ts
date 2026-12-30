@@ -79,5 +79,15 @@ describe("Admin category endpoint", () => {
       [categorySlug]
     );
     expect(stored.rows[0].count).toBe(1);
+    const categoryPath = "/api/admin/categories/" + first.body.category.id;
+    const headers = {Authorization:"Bearer "+adminToken};
+    const renamed = await request(app).patch(categoryPath).set(headers).send({category_name:categoryName+" revised"});
+    expect(renamed.status).toBe(200);
+    expect(renamed.body.category.slug).toBe(categorySlug+"-revised");
+    expect((await request(app).delete(categoryPath).set(headers)).status).toBe(200);
+    await fixture.createProduct();
+    expect((await request(app).delete("/api/admin/categories/"+fixture.categoryId).set(headers)).status).toBe(409);
+    const overview = await request(app).get("/api/admin/overview").set(headers);
+    expect(overview.body).toMatchObject({sales:expect.any(Number),low:expect.any(Number)});
   });
 });

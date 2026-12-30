@@ -1,3 +1,4 @@
+import { scopedKey } from "../scope.js";
 import { redis } from "../redis.js";
 
 /**
@@ -10,7 +11,7 @@ export const MAX_FAILURES = 5;
 export const LOCK_SECONDS = 15 * 60;
 
 export const throttleKey = (email: string, ip: string | undefined) =>
-  `login-fail:${email.trim().toLowerCase()}:${ip ?? "unknown"}`;
+  scopedKey(`login-fail:${email.trim().toLowerCase()}:${ip ?? "unknown"}`);
 
 /** Seconds left on a lock, or 0 when sign-in is allowed. */
 export async function lockedForSeconds(key: string): Promise<number> {

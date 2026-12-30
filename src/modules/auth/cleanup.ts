@@ -6,6 +6,7 @@ export async function purgeExpiredTokens(): Promise<number> {
     DELETE FROM refresh_tokens
     WHERE expires_at < CURRENT_TIMESTAMP;
   `;
+  await pool.query("DELETE FROM password_resets WHERE expires_at < CURRENT_TIMESTAMP");
   const result = await pool.query(query);
   return result.rowCount ?? 0;
 }

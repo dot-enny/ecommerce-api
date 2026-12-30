@@ -1,11 +1,17 @@
+import { raw } from "express";
+import { uploadProduct } from "../../../lib/media.js";
 import { Router } from "express";
 import { requireAdmin, requireAuth } from "../../auth/auth.middleware";
-import { adjustProductStock, createCategory, createProduct, getAdminOrder, listAdminCategories, listAuditLogs, listAdminOrders, listAdminProducts, removeProduct, restoreProduct, updateOrderStatus, updateProductInfo, updateProductStock } from "../controllers/admin.controller";
+import { overview, reviseCategory, adjustProductStock, createCategory, createProduct, getAdminOrder, listAdminCategories, listAuditLogs, listAdminOrders, listAdminProducts, removeProduct, restoreProduct, updateOrderStatus, updateProductInfo, updateProductStock } from "../controllers/admin.controller";
 
 const router = Router()
 
 router.use(requireAuth, requireAdmin);
+router.post("/images", raw({type:["image/jpeg","image/png","image/webp"],limit:"2mb"}), uploadProduct);
 
+router.get('/overview', overview)
+router.patch('/categories/:id', reviseCategory)
+router.delete('/categories/:id', reviseCategory)
 router.get('/categories', listAdminCategories)
 router.post('/categories', createCategory)
 router.get('/products', listAdminProducts)

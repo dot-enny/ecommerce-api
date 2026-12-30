@@ -25,6 +25,10 @@ export const loginUser = async (email: string, password: string, options: { staf
     // The staff sign-in refuses shopper accounts before any session exists.
     if (options.staffOnly && existingUser.role !== 'admin') throw new Error("NOT_STAFF")
 
+    return issueSession(existingUser);
+}
+
+export async function issueSession(existingUser: { id: number; name: string; email: string; role: string }) {
     // Issue short-lived access token
     const accessToken = signAccessToken({ userId: existingUser.id, role: existingUser.role });
 

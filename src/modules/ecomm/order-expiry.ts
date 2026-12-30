@@ -1,3 +1,4 @@
+import { sweepStores } from "../../demo.js";
 import { expirePendingOrders } from "./services/order.service.js";
 
 export function startOrderExpiryScheduler(intervalMs = 60_000) {
@@ -8,6 +9,7 @@ export function startOrderExpiryScheduler(intervalMs = 60_000) {
     running = true;
     try {
       const count = await expirePendingOrders();
+      if (process.env.DEMO_MODE === "true") await sweepStores(expirePendingOrders);
       if (count > 0) console.log(`[ORDER EXPIRY] Cancelled ${count} expired pending order(s).`);
     } catch (error) {
       console.error("[ORDER EXPIRY] Sweep failed; it will retry.", error);

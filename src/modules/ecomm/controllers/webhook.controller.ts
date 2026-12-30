@@ -1,3 +1,5 @@
+import { withDemo } from "../../../scope.js";
+import { isActiveDemo } from "../../../demo.js";
 import { Request, Response } from 'express';
 import Stripe from 'stripe';
 import { stripe } from '../../../lib/stripe.js';
@@ -23,6 +25,20 @@ export async function handleStripeWebhook(req: Request, res: Response) {
   }
 
   // 2. Process payment lifecycle events
+  try {
+    const demo = (event.data.object as Stripe.PaymentIntent).metadata?.demo;
+    if (demo) {
+      if (process.env.DEMO_MODE !== "true" || !await isActiveDemo(demo)) return res.json({received:true});
+      return await withDemo(demo, () => applyEvent(event, res));
+    }
+    return await applyEvent(event, res);
+  } catch (error) {
+    console.error("Webhook processing failed", error);
+    return res.sendStatus(500);
+  }
+}
+
+async function applyEvent(event: Stripe.Event, res: Response) {
   try {
     switch (event.type) {
       case 'payment_intent.succeeded': {

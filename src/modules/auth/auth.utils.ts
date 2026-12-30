@@ -1,3 +1,4 @@
+import { currentDemo } from "../../scope.js";
 import argon2 from 'argon2';
 import jwt from 'jsonwebtoken';
 import crypto from 'node:crypto';
@@ -10,6 +11,7 @@ if (!ACCESS_TOKEN_SECRET) {
 const ACCESS_TOKEN_EXPIRY = '15m';
 
 export interface TokenPayload {
+  demo?: string;
   userId: number;
   role: string;
 }
@@ -30,12 +32,13 @@ export async function verifyPassword(password: string, hash: string): Promise<bo
 
 // 2. Short-lived Access Token (JWT)
 export function signAccessToken(payload: TokenPayload): string {
-  return jwt.sign(payload, ACCESS_TOKEN_SECRET, { expiresIn: ACCESS_TOKEN_EXPIRY });
+  return jwt.sign({ ...payload, demo: currentDemo() }, ACCESS_TOKEN_SECRET, { expiresIn: ACCESS_TOKEN_EXPIRY });
 }
 
 export function verifyAccessToken(token: string): TokenPayload | null {
   try {
-    return jwt.verify(token, ACCESS_TOKEN_SECRET) as unknown as TokenPayload;
+    const payload = jwt.verify(token, ACCESS_TOKEN_SECRET) as unknown as TokenPayload;
+    return payload.demo === currentDemo() ? payload : null;
   } catch {
     return null;
   }
