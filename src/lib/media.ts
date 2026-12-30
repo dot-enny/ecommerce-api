@@ -13,8 +13,11 @@ export function cloudReady() {
 async function cloudRequest(action: "upload" | "destroy", publicId: string, file?: Buffer) {
   if (!cloud || !key || !secret) throw new Error("Cloudinary is not configured.");
   const params: Record<string, string> = { public_id: publicId, timestamp: String(Math.floor(Date.now() / 1000)) };
-  if (file) params.overwrite = "false";
-  else params.invalidate = "true";
+  if (file) {
+    // Dynamic folders use asset_folder for permissions independently of the delivery ID.
+    params.asset_folder = publicId.split("/").slice(0, 2).join("/");
+    params.overwrite = "false";
+  } else params.invalidate = "true";
   const message = Object.keys(params)
     .sort()
     .map((k) => k + "=" + params[k])

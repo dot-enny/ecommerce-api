@@ -31,7 +31,13 @@ let destroyed = false;
 global.fetch = async (url, options) => {
   assert.match(url, /^https:\/\/api\.cloudinary\.com\/v1_1\/test\/image\//);
   assert.ok(options.body.has("signature"));
-  if (url.endsWith("/destroy")) destroyed = true;
+  if (url.endsWith("/destroy")) {
+    assert.equal(options.body.has("asset_folder"), false);
+    destroyed = true;
+  } else {
+    assert.equal(options.body.get("asset_folder"), "plinth/demos");
+    assert.equal(options.body.get("overwrite"), "false");
+  }
   return Response.json({ secure_url: "https://res.cloudinary.com/test/image/upload/example.webp", result: "ok" });
 };
 const agent = request.agent(app);

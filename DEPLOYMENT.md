@@ -5,7 +5,7 @@ Plinth runs a Next.js storefront and a long-running Express process. The API nee
 ## 1. Prepare the media
 
 1. Open the [Cloudinary Console](https://console.cloudinary.com/) and select the environment for Plinth. Under **Settings → API Keys**, generate a key. See [Cloudinary's credential guide](https://cloudinary.com/documentation/developer_onboarding_faq_find_credentials).
-2. Add `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY` and `CLOUDINARY_API_SECRET` to the API's local `.env`. Keep the credentials server-side.
+2. Use a dynamic-folder environment. Give the application key **Media Library User** and assign [folder roles](https://cloudinary.com/documentation/admin_api#assign_folder_roles) through the Admin API. Use **Contributor** on `plinth/images` for the initial catalogue upload and **Manager** on `plinth/demos` for visitor uploads and reset cleanup. The application sends the folder separately from the public ID. A standalone shop outside demo mode also needs write access to `plinth/products`. Keep administrative credentials out of the application. Add `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY` and `CLOUDINARY_API_SECRET` for the application key to the API's local `.env`. Keep the credentials server-side.
 3. With the storefront checked out at `../plinth_client`, run the following in this API folder using Node 24.
 
 ```powershell
